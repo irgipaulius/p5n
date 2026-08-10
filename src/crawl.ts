@@ -31,6 +31,7 @@ import { markQuerySubdivided, recordQuery, resolveSamplePoints } from "./coverag
 import {
   FILTER_CAP,
   MAX_SUBDIVIDE_DEPTH,
+  STEP_KM_MIN,
   farthestPlaceKm,
   halfDegForStepKm,
   mergeSweepStep,
@@ -80,7 +81,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 
     let totalWire = 0;
     let totalNew = 0;
-    let anyCapHit = false;
+    let maxNewInProbe = 0;
     let maxFarthestKm: number | null = null;
     const allKnownSeen: PlaceApi[] = [];
 
@@ -121,7 +122,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 
         totalWire = Math.max(totalWire, places.length);
         totalNew += newCount;
-        if (places.length >= FILTER_CAP) anyCapHit = true;
+        maxNewInProbe = Math.max(maxNewInProbe, newCount);
         allKnownSeen.push(...knownSeen);
 
         if (passId != null) {
@@ -130,12 +131,12 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
           });
         }
 
-        // Sparse center: skip remaining ring probes (step will grow).
-        if (pi === 0 && places.length === 0 && points.length > 1) break;
-        // Near-empty: still no need for full ring.
-        if (pi === 0 && places.length < 5 && places.length < FILTER_CAP && points.length > 1) break;
-        // Cap-hit: densify this point instead of burning the rest of the ring.
-        if (places.length >= FILTER_CAP) break;
+        // Already archived here → don't burn ring probes; step will jump.
+        if (pi === 0 && newCount === 0 && points.length > 1) break;
+        // Sparse new harvest: skip remaining ring.
+        if (pi === 0 && newCount < 5 && points.length > 1) break;
+        // Saturated NEW harvest → densify this pocket instead of finishing the ring.
+        if (newCount >= FILTER_CAP) break;
 
         if (newCount > 0 || mode !== "new_only") {
           const known = await placesCount(db);
@@ -156,11 +157,13 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         }
       }
 
-      // Adapt global walk step from this probe (spiral jobs drive the frontier speed).
+      const newSaturated = maxNewInProbe >= FILTER_CAP;
+
+      // Adapt walk step from NEW rows (archive-aware — wire=100 +0 new jumps ahead).
       if (role === "spiral" || role === "cell") {
-        const observed = stepKmFromResult(anyCapHit ? FILTER_CAP : totalWire, maxFarthestKm);
+        const observed = stepKmFromResult(maxNewInProbe, maxFarthestKm);
         const prev = state.sweep_step_km > 0 ? state.sweep_step_km : stepKmHint;
-        const next = mergeSweepStep(prev, observed, anyCapHit);
+        const next = mergeSweepStep(prev, observed, newSaturated);
         await updateSweepStepKm(db, next);
       }
 
@@ -180,12 +183,12 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         }
       }
 
-      // Cap-hit → densify around this point (even if all pins already known — fills holes).
-      if (anyCapHit && passId != null && subdivideDepth < MAX_SUBDIVIDE_DEPTH) {
+      // Densify only when we actually appended ~100 NEW pins (undiscovered dense pocket).
+      if (newSaturated && passId != null && subdivideDepth < MAX_SUBDIVIDE_DEPTH) {
         await markQuerySubdivided(db, centerLat, centerLng);
-        const offsetKm = Math.max(1.5, (maxFarthestKm ?? 5) * 0.5);
+        const offsetKm = Math.max(8, (maxFarthestKm ?? 14) * 0.55);
         const children = subdivisionPointsKm(centerLat, centerLng, offsetKm);
-        const childStep = Math.max(2.5, offsetKm);
+        const childStep = Math.max(STEP_KM_MIN, offsetKm);
         await enqueueFilterCellJobs(
           db,
           children.map((c) => ({
@@ -207,7 +210,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
       }
 
       if (cellId != null && passId != null) {
-        await markCellDone(db, passId, cellId, totalWire);
+        await markCellDone(db, passId, cellId, totalNew);
       }
       await advancePass(db);
     } catch (err) {

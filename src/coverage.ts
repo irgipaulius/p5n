@@ -31,23 +31,30 @@ function queryBbox(lat: number, lng: number): { minLat: number; maxLat: number; 
 }
 
 /**
- * Skip a probe if we already have trustworthy coverage nearby:
- * - uncapped + grid_sampled → full disc covered
- * - capped + subdivided → densify jobs already queued/done
+ * Skip a probe if we already swept nearby:
+ * - 0 new pins (archive already had everything returned) → move on
+ * - ~100 new + subdivided → densify already handled that pocket
  */
 export async function shouldSkipQuery(db: D1Database, lat: number, lng: number): Promise<boolean> {
   const box = queryBbox(lat, lng);
   const res = await db
     .prepare(
-      `SELECT lat, lng, cap_hit, subdivided, grid_sampled FROM discovery_queries
+      `SELECT lat, lng, new_count, cap_hit, subdivided, grid_sampled FROM discovery_queries
        WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
     )
     .bind(box.minLat, box.maxLat, box.minLng, box.maxLng)
-    .all<{ lat: number; lng: number; cap_hit: number; subdivided: number; grid_sampled: number }>();
+    .all<{
+      lat: number;
+      lng: number;
+      new_count: number;
+      cap_hit: number;
+      subdivided: number;
+      grid_sampled: number;
+    }>();
 
   for (const row of res.results ?? []) {
     if (haversineKm(lat, lng, row.lat, row.lng) > MERGE_RADIUS_KM) continue;
-    if (row.cap_hit === 0 && row.grid_sampled === 1) return true;
+    if (row.grid_sampled === 1 && (row.new_count ?? 0) === 0) return true;
     if (row.cap_hit === 1 && row.subdivided === 1) return true;
   }
   return false;
@@ -73,7 +80,8 @@ export async function recordQuery(
       lng,
       wireCount,
       newCount,
-      wireCount >= FILTER_CAP ? 1 : 0,
+      // "cap" = saturated NEW harvest (not wire length — archive makes wire=100 common).
+      newCount >= FILTER_CAP ? 1 : 0,
       opts.subdivided ? 1 : 0,
       opts.gridSampled ? 1 : 0,
       nowIso(),

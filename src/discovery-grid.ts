@@ -1,8 +1,8 @@
 /** Adaptive world coverage: Germany-origin spiral with density-based step sizing.
 
- * Park4Night `lieuxGetFilter` returns the nearest ≤100 places (not a fixed radius).
- * In dense areas the farthest hit is often ~5 km — a fixed 0.25° (~28 km) grid leaves
- * huge holes. Step size must shrink on cap-hits and grow when wire < 100.
+ * Park4Night `lieuxGetFilter` returns the nearest ≤100 places. With a large archive,
+ * wire===100 often means "all already known". Step + densify key off NEW rows ingested,
+ * not wire count — so we skip cached clusters and slow only when a probe yields ~100 new pins.
  */
 
 export interface Cell {
@@ -31,20 +31,21 @@ const WORLD_STEP = 1;
 /** Germany — spiral origin for useful data first. */
 export const GAP_SPIRAL_ORIGIN = { lat: 51.0, lng: 10.0 };
 
-/** Adaptive step bounds (km). Cap-hits in cities need ~2–5 km; empty land can jump ~90 km. */
-export const STEP_KM_MIN = 2.5;
-export const STEP_KM_MAX = 90;
-export const STEP_KM_INITIAL = 14;
+/** Adaptive step bounds (km). Slow only when ~100 NEW pins land; archived areas jump farther. */
+export const STEP_KM_MIN = 10;
+export const STEP_KM_MAX = 130;
+export const STEP_KM_INITIAL = 28;
 /** Stop once the spiral radius covers the whole land mask. */
 export const SWEEP_R_MAX_KM = 22_000;
 /** How many spiral walk jobs may sit pending (subdivisions are separate). */
 export const SPIRAL_FRONTIER = 3;
-/** Max recursive densify depth when wire === 100. */
-export const MAX_SUBDIVIDE_DEPTH = 8;
+/** Max recursive densify depth when a probe yields ~100 NEW pins. */
+export const MAX_SUBDIVIDE_DEPTH = 6;
 
 export const FILTER_CAP = 100;
 export const CELL_RADIUS_KM = 55;
-export const MERGE_RADIUS_KM = 10;
+/** Skip re-probes within this radius of a dry (0-new) query. */
+export const MERGE_RADIUS_KM = 22;
 export const PIN_GRID_DENSITY_THRESHOLD = 50;
 
 /** @deprecated kept for legacy Europe/full pass helpers */
@@ -300,29 +301,28 @@ export function farthestPlaceKm(
 }
 
 /**
- * Adaptive step from a filter result.
- * Cap (100): crawl slowly using the observed coverage radius.
- * Below cap: advance faster — the API returned every pin it has for that center.
+ * Adaptive step from NEW pins ingested (not wire count).
+ * ~100 new → slow + densify. 0 new (already archived) → jump ahead.
  */
-export function stepKmFromResult(wireCount: number, farthestKm: number | null): number {
-  if (wireCount >= FILTER_CAP) {
-    const r = farthestKm != null && farthestKm > 0 ? farthestKm : 6;
-    return clamp(r * 0.65, STEP_KM_MIN, 10);
+export function stepKmFromResult(newCount: number, farthestKm: number | null): number {
+  if (newCount >= FILTER_CAP) {
+    const r = farthestKm != null && farthestKm > 0 ? farthestKm : 12;
+    return clamp(r * 0.75, STEP_KM_MIN, 22);
   }
-  if (wireCount <= 0) return STEP_KM_MAX;
-  if (wireCount < 5) return 70;
-  if (wireCount < 15) return 48;
-  if (wireCount < 40) return 30;
-  if (wireCount < 70) return 20;
-  if (wireCount < 90) return 14;
-  return 10;
+  if (newCount <= 0) return STEP_KM_MAX;
+  if (newCount < 5) return 95;
+  if (newCount < 15) return 70;
+  if (newCount < 40) return 48;
+  if (newCount < 70) return 34;
+  if (newCount < 90) return 24;
+  return 16;
 }
 
-/** Merge a new observation into the walker step (cap-hits snap down immediately). */
-export function mergeSweepStep(prevKm: number, observedKm: number, capped: boolean): number {
-  if (capped) return clamp(Math.min(prevKm, observedKm), STEP_KM_MIN, STEP_KM_MAX);
-  // Ease toward sparse steps so one empty query doesn't fling the spiral across a dense belt.
-  const blended = prevKm * 0.55 + observedKm * 0.45;
+/** Merge a new observation into the walker step (100-new snaps down immediately). */
+export function mergeSweepStep(prevKm: number, observedKm: number, newSaturated: boolean): number {
+  if (newSaturated) return clamp(Math.min(prevKm, observedKm), STEP_KM_MIN, STEP_KM_MAX);
+  // Bias toward larger steps when leaving archived ground.
+  const blended = prevKm * 0.35 + observedKm * 0.65;
   return clamp(blended, STEP_KM_MIN, STEP_KM_MAX);
 }
 

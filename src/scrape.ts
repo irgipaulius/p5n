@@ -57,11 +57,26 @@ export async function startScrape(env: Env): Promise<{
   } else {
     resumed = true;
     await setContinuousPaused(db, false);
+    // Drop wire-era densify storms; floor step so archived clusters get skipped faster.
+    await db
+      .prepare(
+        `UPDATE jobs SET status = 'done', updated_at = ?
+         WHERE kind = 'filter_cell' AND status IN ('pending', 'running')
+           AND payload_json LIKE '%"role":"subdivide"%'`,
+      )
+      .bind(new Date().toISOString())
+      .run();
+    if ((state.sweep_step_km || 0) < STEP_KM_INITIAL) {
+      await db
+        .prepare(`UPDATE crawler_state SET sweep_step_km = ?, updated_at = ? WHERE id = 1`)
+        .bind(STEP_KM_INITIAL, new Date().toISOString())
+        .run();
+    }
     await emit(db, `Adaptive world sweep resumed — pass #${passId}`, "info", {
       pass_id: passId,
       gap_progress: state.gap_grid_index ?? 0,
       sweep_r_km: state.sweep_r_km,
-      sweep_step_km: state.sweep_step_km,
+      sweep_step_km: Math.max(state.sweep_step_km || 0, STEP_KM_INITIAL),
     });
   }
 
