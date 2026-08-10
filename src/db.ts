@@ -8,7 +8,10 @@ import {
   seedFrontierDiscoveryCells,
   shouldSkipQuery,
 } from "./coverage";
-import { worldGridCellAt, worldGridCellCount, worldGridLandCellCount, isLikelyLandCell } from "./discovery-grid";
+import {
+  worldGapSpiralCellAt,
+  worldGapSpiralCellCount,
+} from "./discovery-grid";
 import { geohashPrefixes } from "./geohash";
 import type {
   AttributeDef,
@@ -686,7 +689,7 @@ export async function crawlWorkRemaining(db: D1Database): Promise<boolean> {
   if (!passId || !state.pass_mode || state.continuous_paused) return false;
 
   if (state.pass_mode === "world_gap") {
-    if ((state.gap_grid_index ?? 0) < worldGridCellCount()) return true;
+    if ((state.gap_grid_index ?? 0) < worldGapSpiralCellCount()) return true;
   }
 
   const pendingCells = await db
@@ -1183,17 +1186,12 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
   let need = limit - (pendingJobs?.n ?? 0);
   const jobs: { id: string; payload: Record<string, unknown> }[] = [];
 
-  // World-gap pass: sweep the 1° world grid with MCP multi-point sampling only.
-  // Legacy cap/frontier/sub cells from pass 1 were blocking the grid (gap_progress stuck at 0).
+  // World-gap: spiral outward from Germany, skipping pass-1 Europe + ocean.
   let cursor = state.gap_grid_index ?? 0;
   while (need > 0) {
-    const cell = worldGridCellAt(cursor);
+    const cell = worldGapSpiralCellAt(cursor);
     if (!cell) break;
     cursor += 1;
-
-    if (!isLikelyLandCell(cell.lat, cell.lng)) {
-      continue;
-    }
 
     if (await shouldSkipQuery(db, cell.lat, cell.lng)) {
       continue;
@@ -1323,7 +1321,7 @@ export async function passProgress(db: D1Database) {
   for (const r of rows.results ?? []) counts[r.status] = r.n;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const q = await queryStats(db, passId);
-  const gapTotal = state.pass_mode === "world_gap" ? worldGridLandCellCount() : 0;
+  const gapTotal = state.pass_mode === "world_gap" ? worldGapSpiralCellCount() : 0;
   return {
     pass_id: passId,
     mode: state.pass_mode || "",
@@ -1350,7 +1348,7 @@ export async function maybeCompletePass(db: D1Database): Promise<boolean> {
     .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending','running')`)
     .first<{ n: number }>();
   if (prog.pending === 0 && (pendingJobs?.n ?? 0) === 0) {
-    if (state.pass_mode === "world_gap" && (state.gap_grid_index ?? 0) < worldGridCellCount()) {
+    if (state.pass_mode === "world_gap" && (state.gap_grid_index ?? 0) < worldGapSpiralCellCount()) {
       return false;
     }
     await db

@@ -115,6 +115,59 @@ export function worldGridLandCellCount(step = WORLD_STEP): number {
   return n;
 }
 
+/** Pass-1 Europe grid bounds — already archived; skip in world-gap spiral. */
+export function isPass1EuropeCell(lat: number, lng: number): boolean {
+  return lat >= 35 && lat <= 72 && lng >= -12 && lng <= 45;
+}
+
+/** World-gap sweep origin (Germany) — spiral outward by distance. */
+export const GAP_SPIRAL_ORIGIN = { lat: 51.0, lng: 10.0 };
+
+let gapSpiralCache: Cell[] | null = null;
+let gapSpiralCacheKey = "";
+
+/** Land cells outside pass-1 Europe, sorted by distance from origin. */
+export function getWorldGapSpiralOrder(
+  centerLat = GAP_SPIRAL_ORIGIN.lat,
+  centerLng = GAP_SPIRAL_ORIGIN.lng,
+  step = WORLD_STEP,
+): Cell[] {
+  const key = `${centerLat}:${centerLng}:${step}`;
+  if (gapSpiralCache && gapSpiralCacheKey === key) return gapSpiralCache;
+
+  const cells: Cell[] = [];
+  for (let i = 0; i < worldGridCellCount(step); i++) {
+    const cell = worldGridCellAt(i, step);
+    if (!cell || !isLikelyLandCell(cell.lat, cell.lng)) continue;
+    if (isPass1EuropeCell(cell.lat, cell.lng)) continue;
+    cells.push(cell);
+  }
+  cells.sort((a, b) => {
+    const da = haversineKm(centerLat, centerLng, a.lat, a.lng);
+    const db = haversineKm(centerLat, centerLng, b.lat, b.lng);
+    if (Math.abs(da - db) > 0.01) return da - db;
+    return a.lat - b.lat || a.lng - b.lng;
+  });
+  gapSpiralCache = cells;
+  gapSpiralCacheKey = key;
+  return cells;
+}
+
+export function worldGapSpiralCellAt(
+  index: number,
+  centerLat = GAP_SPIRAL_ORIGIN.lat,
+  centerLng = GAP_SPIRAL_ORIGIN.lng,
+): Cell | null {
+  return getWorldGapSpiralOrder(centerLat, centerLng)[index] ?? null;
+}
+
+export function worldGapSpiralCellCount(
+  centerLat = GAP_SPIRAL_ORIGIN.lat,
+  centerLng = GAP_SPIRAL_ORIGIN.lng,
+): number {
+  return getWorldGapSpiralOrder(centerLat, centerLng).length;
+}
+
 export function buildEuropeGrid(step = 1): Cell[] {
   const cells: Cell[] = [];
   for (let lat = 35; lat <= 72; lat += step) {
