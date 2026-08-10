@@ -16,6 +16,9 @@ const WORLD_LAT_MAX = 72;
 const WORLD_LNG_MIN = -180;
 const WORLD_LNG_MAX = 179;
 const WORLD_STEP = 1;
+/** World-gap spiral: 0.25° (~28 km) for narrow map steps. */
+export const GAP_SPIRAL_STEP = 0.25;
+export const GAP_HALF_DEG = 0.125;
 
 /** ~1° worldwide grid for gap-fill pass. */
 export function buildWorldGrid(step = WORLD_STEP): Cell[] {
@@ -82,7 +85,7 @@ const ROUGH_LAND_BOXES: ReadonlyArray<{
   { latMin: -26, latMax: -12, lngMin: 43, lngMax: 51 },
 ];
 
-/** Skip open-ocean 1° cells during world-gap (saves ~13 API calls each). */
+/** Skip open-ocean cells during world-gap. */
 export function isLikelyLandCell(lat: number, lng: number, margin = 0.5): boolean {
   if (lat < -40) {
     // Patagonia / Tasmania only below -40
@@ -90,6 +93,9 @@ export function isLikelyLandCell(lat: number, lng: number, margin = 0.5): boolea
     const inNz = lat >= -47 && lng >= 166;
     if (!inSouthAmerica && !inNz) return false;
   }
+
+  // Atlantic west of Iberia — 1° boxes treat this as Europe but it's open ocean.
+  if (lat >= 35 && lat <= 48 && lng >= -12 && lng < -8.5) return false;
 
   for (const box of ROUGH_LAND_BOXES) {
     if (
@@ -130,7 +136,7 @@ let gapSpiralCacheKey = "";
 export function getWorldGapSpiralOrder(
   centerLat = GAP_SPIRAL_ORIGIN.lat,
   centerLng = GAP_SPIRAL_ORIGIN.lng,
-  step = WORLD_STEP,
+  step = GAP_SPIRAL_STEP,
 ): Cell[] {
   const key = `${centerLat}:${centerLng}:${step}:all-land`;
   if (gapSpiralCache && gapSpiralCacheKey === key) return gapSpiralCache;

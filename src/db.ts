@@ -9,6 +9,7 @@ import {
   shouldSkipQuery,
 } from "./coverage";
 import {
+  GAP_HALF_DEG,
   worldGapSpiralCellAt,
   worldGapSpiralCellCount,
 } from "./discovery-grid";
@@ -1206,7 +1207,8 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
         cell_id: `world:${cell.id}`,
         pass_id: passId,
         mode: "new_only",
-        half_deg: 0.5,
+        half_deg: GAP_HALF_DEG,
+        points: [{ lat: cell.lat, lng: cell.lng }],
       },
     });
     need -= 1;

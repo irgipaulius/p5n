@@ -71,14 +71,18 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
     try {
       for (let pi = 0; pi < points.length; pi++) {
         const pt = points[pi];
-        await updateScrapePosition(db, pt.lat, pt.lng);
+        if (pi === 0 || points.length === 1) {
+          await updateScrapePosition(db, pt.lat, pt.lng);
+        }
         const url = filterUrl(pt.lat, pt.lng);
         const { status, body, data } = await fetchJson(env, url);
         if (status >= 500) throw new Error(`filter HTTP ${status}`);
         const parsed = data as { status?: string; lieux?: PlaceApi[] };
         if (parsed.status === "ERROR") {
           if (passId != null) {
-            await recordQuery(db, passId, pt.lat, pt.lng, 0, 0, { gridSampled: points.length > 1 });
+            await recordQuery(db, passId, pt.lat, pt.lng, 0, 0, {
+              gridSampled: points.length > 1 || mode === "new_only",
+            });
           }
           if (pi === 0 && points.length > 1) break;
           continue;
@@ -100,7 +104,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 
         if (passId != null) {
           await recordQuery(db, passId, pt.lat, pt.lng, places.length, newCount, {
-            gridSampled: points.length > 1,
+            gridSampled: points.length > 1 || mode === "new_only",
           });
         }
 
