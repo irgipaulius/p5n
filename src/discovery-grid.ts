@@ -47,7 +47,74 @@ export function worldGridCellAt(index: number, step = WORLD_STEP): Cell | null {
   return { id: `${lat.toFixed(2)}:${lng.toFixed(2)}`, lat, lng };
 }
 
-/** Europe-focused grid (legacy passes). Step ~1° ≈ 100 km. */
+/** Rough continental boxes for 1° world-gap — skips open ocean (not exhaustive). */
+const ROUGH_LAND_BOXES: ReadonlyArray<{
+  latMin: number;
+  latMax: number;
+  lngMin: number;
+  lngMax: number;
+}> = [
+  // Europe, Turkey, W Russia, North Africa rim
+  { latMin: 34, latMax: 72, lngMin: -25, lngMax: 60 },
+  // Sub-Saharan Africa
+  { latMin: -35, latMax: 34, lngMin: -18, lngMax: 52 },
+  // North America
+  { latMin: 15, latMax: 72, lngMin: -170, lngMax: -52 },
+  // Central America + Caribbean
+  { latMin: -5, latMax: 28, lngMin: -98, lngMax: -60 },
+  // South America
+  { latMin: -55, latMax: 12, lngMin: -82, lngMax: -34 },
+  // Middle East + Central Asia
+  { latMin: 12, latMax: 42, lngMin: 25, lngMax: 75 },
+  // South / SE / East Asia
+  { latMin: -10, latMax: 55, lngMin: 68, lngMax: 145 },
+  // Japan, Korea, eastern Russia
+  { latMin: 30, latMax: 72, lngMin: 128, lngMax: 180 },
+  // Australia
+  { latMin: -44, latMax: -10, lngMin: 112, lngMax: 154 },
+  // New Zealand
+  { latMin: -47, latMax: -34, lngMin: 166, lngMax: 179 },
+  // Indonesia / PNG / Philippines
+  { latMin: -12, latMax: 8, lngMin: 95, lngMax: 140 },
+  // Greenland / Iceland
+  { latMin: 60, latMax: 84, lngMin: -75, lngMax: -10 },
+  // Madagascar
+  { latMin: -26, latMax: -12, lngMin: 43, lngMax: 51 },
+];
+
+/** Skip open-ocean 1° cells during world-gap (saves ~13 API calls each). */
+export function isLikelyLandCell(lat: number, lng: number, margin = 0.5): boolean {
+  if (lat < -40) {
+    // Patagonia / Tasmania only below -40
+    const inSouthAmerica = lat >= -55 && lng >= -82 && lng <= -34;
+    const inNz = lat >= -47 && lng >= 166;
+    if (!inSouthAmerica && !inNz) return false;
+  }
+
+  for (const box of ROUGH_LAND_BOXES) {
+    if (
+      lat >= box.latMin - margin &&
+      lat <= box.latMax + margin &&
+      lng >= box.lngMin - margin &&
+      lng <= box.lngMax + margin
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Land-ish cells in the world grid (~12k vs 46k total). */
+export function worldGridLandCellCount(step = WORLD_STEP): number {
+  let n = 0;
+  const total = worldGridCellCount(step);
+  for (let i = 0; i < total; i++) {
+    const cell = worldGridCellAt(i, step);
+    if (cell && isLikelyLandCell(cell.lat, cell.lng)) n += 1;
+  }
+  return n;
+}
+
 export function buildEuropeGrid(step = 1): Cell[] {
   const cells: Cell[] = [];
   for (let lat = 35; lat <= 72; lat += step) {

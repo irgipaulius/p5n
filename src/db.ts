@@ -8,7 +8,7 @@ import {
   seedFrontierDiscoveryCells,
   shouldSkipQuery,
 } from "./coverage";
-import { worldGridCellAt, worldGridCellCount } from "./discovery-grid";
+import { worldGridCellAt, worldGridCellCount, worldGridLandCellCount, isLikelyLandCell } from "./discovery-grid";
 import { geohashPrefixes } from "./geohash";
 import type {
   AttributeDef,
@@ -1175,6 +1175,10 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
     if (!cell) break;
     cursor += 1;
 
+    if (!isLikelyLandCell(cell.lat, cell.lng)) {
+      continue;
+    }
+
     if (await shouldSkipQuery(db, cell.lat, cell.lng)) {
       continue;
     }
@@ -1303,7 +1307,7 @@ export async function passProgress(db: D1Database) {
   for (const r of rows.results ?? []) counts[r.status] = r.n;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const q = await queryStats(db, passId);
-  const gapTotal = state.pass_mode === "world_gap" ? worldGridCellCount() : 0;
+  const gapTotal = state.pass_mode === "world_gap" ? worldGridLandCellCount() : 0;
   return {
     pass_id: passId,
     mode: state.pass_mode || "",

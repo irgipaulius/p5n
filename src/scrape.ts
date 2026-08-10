@@ -11,7 +11,7 @@ import {
   startWorldGapPass,
   writeDb,
 } from "./db";
-import { worldGridCellCount } from "./discovery-grid";
+import { worldGridLandCellCount } from "./discovery-grid";
 
 const GAP_QUEUE_BATCH = 24;
 
@@ -33,7 +33,7 @@ export async function startScrape(env: Env): Promise<{
   }
 
   let passId = state.pass_id || 0;
-  let cellCount = worldGridCellCount();
+  let cellCount = worldGridLandCellCount();
   let resumed = false;
   let capImported = 0;
   let frontier = 0;
