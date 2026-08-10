@@ -672,7 +672,19 @@ async function estimateDbBytesFromTables(db: D1Database): Promise<number> {
   return Math.round(row.n_places * 11_000 + row.n_reviews * 320 + row.detail_len + row.comment_len);
 }
 
+/**
+ * D1 storage size as Cloudflare reports it (dashboard / limits).
+ * Prefer `meta.size_after` from a D1Result — that matches the CF dashboard (~compressed
+ * storage). `dbstat` / page_count×page_size are logical SQLite bytes and often ~2× larger.
+ */
 export async function measureDbBytes(db: D1Database): Promise<number> {
+  try {
+    const res = await db.prepare("SELECT 1 AS ok").run();
+    const sizeAfter = (res as { meta?: { size_after?: number } }).meta?.size_after;
+    if (typeof sizeAfter === "number" && sizeAfter > 0) return sizeAfter;
+  } catch {
+    /* fall through */
+  }
   try {
     const row = await db.prepare("SELECT COALESCE(SUM(pgsize), 0) AS bytes FROM dbstat").first<{ bytes: number }>();
     if (row?.bytes) return row.bytes;
