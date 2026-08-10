@@ -781,13 +781,13 @@ export async function clearStaleTileBake(db: D1Database, staleMs = 12 * 60 * 100
   await db
     .prepare(
       `UPDATE tile_manifest
-       SET bake_status = 'error',
-           bake_error = 'bake timed out (worker limit) — will retry automatically',
+       SET bake_status = 'idle',
+           bake_error = 'previous bake timed out — click Bake to retry',
            bake_phase = NULL
        WHERE id = 1 AND bake_status = 'running'`,
     )
     .run();
-  await emit(db, "tile bake: cleared stale running state", "error");
+  await emit(db, "tile bake: cleared stale running state (manual Bake required)", "info");
   return true;
 }
 
@@ -827,6 +827,47 @@ export async function getStats(db: D1Database, opts: { lite?: boolean } = {}) {
     dbBytes = await measureDbBytes(db);
   }
 
+  const nowSec = Date.now() / 1000;
+  const leaseUntil = state.crawl_lease_until ?? 0;
+  const leaseActive = Boolean(state.crawl_lease_owner && leaseUntil > nowSec);
+  const lockUntil = state.outbound_lock_until ?? 0;
+  const outboundWaitMs = Math.max(0, Math.round((lockUntil - nowSec) * 1000));
+  const lastScrapeAt = state.last_scrape_at;
+  const lastScrapeAgeS =
+    lastScrapeAt != null && Number.isFinite(Date.parse(lastScrapeAt))
+      ? Math.max(0, Math.round((Date.now() - Date.parse(lastScrapeAt)) / 1000))
+      : null;
+  const pendingJobs = jobMap.pending ?? 0;
+  const runningJobs = jobMap.running ?? 0;
+  const delayMs = Math.max(150, state.request_delay_ms || 200);
+
+  let scrapeLabel = "idle";
+  let scrapeCode: "handbrake" | "rate_gate" | "scraping" | "queued" | "waiting_cron" | "idle" = "idle";
+  if (state.storage_handbrake) {
+    scrapeCode = "handbrake";
+    scrapeLabel = "storage handbrake — scraping stopped";
+  } else if (leaseActive && outboundWaitMs > 100) {
+    scrapeCode = "rate_gate";
+    scrapeLabel = `rate gate ${Math.ceil(outboundWaitMs / 1000)}s (delay ${delayMs}ms) — waiting before next Park4Night call`;
+  } else if (leaseActive) {
+    scrapeCode = "scraping";
+    scrapeLabel =
+      lastScrapeAgeS == null
+        ? "scraping…"
+        : lastScrapeAgeS < 15
+          ? `scraping… (pin moved ${lastScrapeAgeS}s ago)`
+          : `scraping… (pin last moved ${lastScrapeAgeS}s ago)`;
+  } else if (pendingJobs + runningJobs > 0) {
+    scrapeCode = "queued";
+    scrapeLabel = `queue ${pendingJobs + runningJobs} — waiting for crawl lease (cron/chain)`;
+  } else if (state.pass_mode === "world_gap") {
+    scrapeCode = "waiting_cron";
+    scrapeLabel =
+      lastScrapeAgeS == null
+        ? "armed — waiting for cron to claim lease"
+        : `armed — last pin ${lastScrapeAgeS}s ago, waiting for cron/chain`;
+  }
+
   return {
     state,
     jobs: jobMap,
@@ -837,6 +878,19 @@ export async function getStats(db: D1Database, opts: { lite?: boolean } = {}) {
     db_limit_mb: Math.round(DB_SIZE_LIMIT_BYTES / (1024 * 1024)),
     tile_manifest: tileManifest,
     pass,
+    scrape: {
+      code: scrapeCode,
+      label: scrapeLabel,
+      last_scrape_at: lastScrapeAt,
+      last_scrape_age_s: lastScrapeAgeS,
+      outbound_wait_ms: outboundWaitMs,
+      request_delay_ms: delayMs,
+      lease_active: leaseActive,
+      lease_owner: state.crawl_lease_owner,
+      lease_remaining_s: leaseActive ? Math.max(0, Math.round(leaseUntil - nowSec)) : 0,
+      pending_jobs: pendingJobs,
+      running_jobs: runningJobs,
+    },
   };
 }
 

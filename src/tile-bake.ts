@@ -1,18 +1,9 @@
-import { clearStaleTileBake, emit, getState, nowIso, rebuildPinGrid, updateTileManifest, writeDb } from "./db";
+import { clearStaleTileBake, emit, nowIso, rebuildPinGrid, updateTileManifest, writeDb } from "./db";
 import { buildPmtilesBytes, boundsFromGrid, ensurePmtilesBounds, storePmtiles, type BakeProgress } from "./pmtiles-bake";
 import type { Env } from "./types";
 
-/**
- * Bake must finish within this window or we mark it stale.
- * Keep well above real bake time so cron doesn't kill a live bake and restart a storm.
- */
+/** Stuck "running" (Worker killed) unlocks the Bake button — never auto-restarts. */
 const STALE_BAKE_MS = 12 * 60 * 1000;
-/** Min time between auto-bake *attempts* (success or fail). */
-const AUTO_BAKE_COOLDOWN_MS = 45 * 60 * 1000;
-/** Auto-rebuild when this many new pins landed since last successful bake. */
-const AUTO_BAKE_NEW_PINS = 1000;
-/** Or at least this often when there is any growth (and cooldown elapsed). */
-const AUTO_BAKE_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface TileBakeStatus {
   bake_status: string;
@@ -46,9 +37,7 @@ export async function getTileBakeStatus(env: Env): Promise<TileBakeStatus | null
     .first<TileBakeStatus>();
 }
 
-/**
- * Atomically claim the bake slot. Only one caller wins — stops the retry storm.
- */
+/** Manual Bake only — atomic claim so a double-click can't start two. */
 export async function startTileBake(_env: Env): Promise<{ ok: boolean; error?: string }> {
   const db = writeDb(_env);
   await clearStaleBake(db);
@@ -68,72 +57,6 @@ export async function startTileBake(_env: Env): Promise<{ ok: boolean; error?: s
     return { ok: false, error: "bake already running" };
   }
   return { ok: true };
-}
-
-/**
- * Cron-only: at most one bake, with a long cooldown after any attempt.
- * Do NOT call from every fetch — that stampeded D1.
- */
-export async function maybeAutoBake(env: Env, ctx: ExecutionContext): Promise<{ started: boolean; reason?: string }> {
-  const db = writeDb(env);
-  await clearStaleBake(db);
-
-  const status = await db
-    .prepare(
-      `SELECT bake_status, place_count, built_at, bake_started_at, version FROM tile_manifest WHERE id = 1`,
-    )
-    .first<{
-      bake_status: string;
-      place_count: number;
-      built_at: string | null;
-      bake_started_at: string | null;
-      version: number;
-    }>();
-
-  if (status?.bake_status === "running") {
-    return { started: false, reason: "already_running" };
-  }
-
-  const state = await getState(db);
-  if (state.storage_handbrake) {
-    return { started: false, reason: "handbrake" };
-  }
-
-  const places = state.places_crawled || 0;
-  const bakedCount = status?.place_count ?? 0;
-  const builtAt = status?.built_at ? Date.parse(status.built_at) : 0;
-  const lastAttempt = status?.bake_started_at ? Date.parse(status.bake_started_at) : 0;
-  const ageMs = builtAt > 0 ? Date.now() - builtAt : Number.POSITIVE_INFINITY;
-  const sinceAttempt = lastAttempt > 0 ? Date.now() - lastAttempt : Number.POSITIVE_INFINITY;
-  const newPins = places - bakedCount;
-
-  // Hard cooldown from last attempt (running→error or success) — prevents stampede.
-  if (sinceAttempt < AUTO_BAKE_COOLDOWN_MS) {
-    return { started: false, reason: "cooldown" };
-  }
-
-  const neverBaked = !status?.version;
-  const pinThreshold = newPins >= AUTO_BAKE_NEW_PINS;
-  const hourlyGrowth = ageMs >= AUTO_BAKE_INTERVAL_MS && newPins > 0;
-  const retryAfterFail = status?.bake_status === "error" && newPins > 0;
-
-  if (!neverBaked && !pinThreshold && !hourlyGrowth && !retryAfterFail) {
-    return { started: false, reason: "fresh" };
-  }
-
-  const start = await startTileBake(env);
-  if (!start.ok) return { started: false, reason: start.error };
-
-  const why = neverBaked
-    ? "initial"
-    : pinThreshold
-      ? `+${newPins} pins`
-      : retryAfterFail
-        ? "retry after error"
-        : `hourly (+${newPins})`;
-  await emit(db, `tile bake auto-started (${why})`, "info", { places, bakedCount, newPins });
-  ctx.waitUntil(runTileBake(env));
-  return { started: true, reason: why };
 }
 
 /** Legacy chunk manifest — kept for optional regional metadata. */
@@ -180,9 +103,7 @@ async function setBakeProgress(db: D1Database, progress: BakeProgress): Promise<
     .run();
 }
 
-/**
- * Dashboard / auto bake: pin_grid → PMTiles MVT heatmap → R2 (or D1 blob locally).
- */
+/** Manual dashboard bake: pin_grid → PMTiles MVT heatmap → R2 (or D1 blob locally). */
 export async function runTileBake(env: Env): Promise<void> {
   const db = writeDb(env);
   try {
@@ -192,14 +113,12 @@ export async function runTileBake(env: Env): Promise<void> {
     await emit(db, `tile bake: building PMTiles heatmap for ${total.toLocaleString()} places…`);
 
     await setBakeProgress(db, { phase: "grid", done: 0, total: 1 });
-    // Prefer existing pin_grid when present — full rebuild hammers D1 under load.
     const existing =
       (await db.prepare("SELECT COUNT(*) AS n FROM pin_grid").first<{ n: number }>())?.n ?? 0;
     let gridCells = existing;
     if (existing < 100) {
       gridCells = await rebuildPinGrid(db);
     } else {
-      // Cheap refresh: rebuild still needed for accuracy, but skip if D1 is hot — use cached grid.
       try {
         gridCells = await rebuildPinGrid(db);
       } catch (err) {

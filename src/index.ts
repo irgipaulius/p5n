@@ -36,7 +36,7 @@ import {
 } from "./geo-api";
 import { buildEuropeGrid } from "./placeTypes";
 import { ensureScraping } from "./scrape";
-import { getTileBakeStatus, listTileChunks, maybeAutoBake, readTileBlob, runTileBake, startTileBake } from "./tile-bake";
+import { getTileBakeStatus, listTileChunks, readTileBlob, runTileBake, startTileBake } from "./tile-bake";
 import { ensureSchema } from "./schema-ensure";
 import type { CommentApi, Env } from "./types";
 
@@ -272,7 +272,6 @@ export default {
     const db = writeDb(env);
     await ensureSchema(db);
     await ensureScraping(env, ctx);
-    await maybeAutoBake(env, ctx);
   },
 } satisfies ExportedHandler<Env>;
 

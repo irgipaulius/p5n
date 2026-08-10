@@ -500,7 +500,22 @@ export function mountApp(root: HTMLElement): void {
       db_mb?: number;
       db_limit_mb?: number;
       jobs?: Record<string, number>;
-      state?: { paused: number; storage_handbrake?: number; max_places: number };
+      state?: {
+        paused: number;
+        storage_handbrake?: number;
+        max_places: number;
+        last_scrape_at?: string | null;
+      };
+      scrape?: {
+        code?: string;
+        label?: string;
+        last_scrape_age_s?: number | null;
+        outbound_wait_ms?: number;
+        request_delay_ms?: number;
+        lease_active?: boolean;
+        lease_remaining_s?: number;
+        pending_jobs?: number;
+      };
       pass?: {
         done: number;
         total: number;
@@ -542,13 +557,27 @@ export function mountApp(root: HTMLElement): void {
         : "";
     statsEl.innerHTML = `<span>${s.places ?? 0} pins</span><span class="${dbClass}">${dbMb.toFixed(1)} MB</span><span>${s.jobs?.pending ?? 0} queue</span>${passLine}${bakedLine}`;
     applyBakeUi(tm);
-    if (s.state?.storage_handbrake) {
-      statusEl.textContent = "storage full";
+    if (baking) {
+      /* bake UI owns status line */
+    } else if (s.state?.storage_handbrake || s.scrape?.code === "handbrake") {
+      statusEl.textContent = s.scrape?.label ?? "storage full";
       statusEl.classList.add("status-error");
-    } else if (!baking) {
+    } else {
       statusEl.classList.remove("status-error");
-      if (s.pass?.mode === "world_gap") statusEl.textContent = "world sweep";
-      else if (!p5n.hasBakedTiles()) statusEl.textContent = "idle";
+      const label = s.scrape?.label;
+      if (label) {
+        statusEl.textContent = label;
+        statusEl.title = [
+          s.scrape?.lease_active ? `lease ${s.scrape.lease_remaining_s ?? 0}s` : "no lease",
+          `delay ${s.scrape?.request_delay_ms ?? "?"}ms`,
+          s.scrape?.outbound_wait_ms ? `gate ${s.scrape.outbound_wait_ms}ms` : null,
+          s.scrape?.last_scrape_age_s != null ? `pin age ${s.scrape.last_scrape_age_s}s` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      } else if (!p5n.hasBakedTiles()) {
+        statusEl.textContent = "idle";
+      }
     }
   }
 
