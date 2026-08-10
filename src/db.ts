@@ -1186,12 +1186,13 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
   let need = limit - (pendingJobs?.n ?? 0);
   const jobs: { id: string; payload: Record<string, unknown> }[] = [];
 
-  // World-gap: spiral outward from Germany, skipping pass-1 Europe + ocean.
+  // World-gap: spiral outward from Germany; skip cells already grid-sampled.
   let cursor = state.gap_grid_index ?? 0;
   while (need > 0) {
     const cell = worldGapSpiralCellAt(cursor);
     if (!cell) break;
     cursor += 1;
+    await updateScrapePosition(db, cell.lat, cell.lng);
 
     if (await shouldSkipQuery(db, cell.lat, cell.lng)) {
       continue;

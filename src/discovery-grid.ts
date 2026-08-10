@@ -54,8 +54,8 @@ const ROUGH_LAND_BOXES: ReadonlyArray<{
   lngMin: number;
   lngMax: number;
 }> = [
-  // Europe, Turkey, W Russia, North Africa rim
-  { latMin: 34, latMax: 72, lngMin: -25, lngMax: 60 },
+  // Europe, Turkey, W Russia, North Africa rim (not mid-Atlantic — Iceland/Greenland separate)
+  { latMin: 34, latMax: 62, lngMin: -10, lngMax: 60 },
   // Sub-Saharan Africa
   { latMin: -35, latMax: 34, lngMin: -18, lngMax: 52 },
   // North America
@@ -126,20 +126,19 @@ export const GAP_SPIRAL_ORIGIN = { lat: 51.0, lng: 10.0 };
 let gapSpiralCache: Cell[] | null = null;
 let gapSpiralCacheKey = "";
 
-/** Land cells outside pass-1 Europe, sorted by distance from origin. */
+/** Land cells sorted by distance from origin (includes pass-1 Europe — skipped at queue time if already sampled). */
 export function getWorldGapSpiralOrder(
   centerLat = GAP_SPIRAL_ORIGIN.lat,
   centerLng = GAP_SPIRAL_ORIGIN.lng,
   step = WORLD_STEP,
 ): Cell[] {
-  const key = `${centerLat}:${centerLng}:${step}`;
+  const key = `${centerLat}:${centerLng}:${step}:all-land`;
   if (gapSpiralCache && gapSpiralCacheKey === key) return gapSpiralCache;
 
   const cells: Cell[] = [];
   for (let i = 0; i < worldGridCellCount(step); i++) {
     const cell = worldGridCellAt(i, step);
     if (!cell || !isLikelyLandCell(cell.lat, cell.lng)) continue;
-    if (isPass1EuropeCell(cell.lat, cell.lng)) continue;
     cells.push(cell);
   }
   cells.sort((a, b) => {

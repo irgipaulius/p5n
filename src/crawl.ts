@@ -69,7 +69,8 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
     const allKnownSeen: PlaceApi[] = [];
 
     try {
-      for (const pt of points) {
+      for (let pi = 0; pi < points.length; pi++) {
+        const pt = points[pi];
         await updateScrapePosition(db, pt.lat, pt.lng);
         const url = filterUrl(pt.lat, pt.lng);
         const { status, body, data } = await fetchJson(env, url);
@@ -79,6 +80,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
           if (passId != null) {
             await recordQuery(db, passId, pt.lat, pt.lng, 0, 0, { gridSampled: points.length > 1 });
           }
+          if (pi === 0 && points.length > 1) break;
           continue;
         }
         if (parsed.status !== "OK") throw new Error(`filter not OK: ${body.slice(0, 200)}`);
@@ -101,6 +103,8 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
             gridSampled: points.length > 1,
           });
         }
+
+        if (pi === 0 && places.length === 0 && points.length > 1) break;
 
         if (newCount > 0 || mode !== "new_only") {
           const known = await placesCount(db);
