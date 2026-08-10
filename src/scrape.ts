@@ -3,6 +3,7 @@ import {
   crawlWorkRemaining,
   emit,
   enqueueJob,
+  ensurePinGrid,
   getState,
   placesCount,
   queueNextDiscoveryCells,
@@ -31,6 +32,8 @@ export type EnsureResult = {
 export async function ensureScraping(env: Env, ctx?: ExecutionContext): Promise<EnsureResult> {
   const db = writeDb(env);
   await reclaimStaleLeases(db);
+  // Heal map fallback if a failed bake wiped pin_grid.
+  await ensurePinGrid(db).catch(() => 0);
 
   let state = await getState(db);
   if (state.storage_handbrake) {

@@ -767,7 +767,7 @@ export async function reviewsFetched(db: D1Database, placeId: string): Promise<b
   return !!row?.reviews_fetched;
 }
 
-export async function clearStaleTileBake(db: D1Database, staleMs = 12 * 60 * 1000): Promise<boolean> {
+export async function clearStaleTileBake(db: D1Database, staleMs = 3 * 60 * 1000): Promise<boolean> {
   const row = await db
     .prepare("SELECT bake_status, bake_started_at FROM tile_manifest WHERE id = 1")
     .first<{ bake_status: string; bake_started_at: string | null }>();
@@ -793,6 +793,10 @@ export async function clearStaleTileBake(db: D1Database, staleMs = 12 * 60 * 100
 
 export async function getStats(db: D1Database, opts: { lite?: boolean } = {}) {
   await clearStaleTileBake(db);
+  // Heal empty pin_grid (failed bake DELETE) so /api/pins/grid + map fallback work.
+  if (!opts.lite) {
+    await ensurePinGrid(db).catch(() => 0);
+  }
   const state = await getState(db);
   const jobs = await db
     .prepare("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")
@@ -1038,20 +1042,37 @@ export async function listGridCells(env: Env, g4cells: string[]): Promise<GridCe
   return res.results ?? [];
 }
 
-/** Rebuild pin_grid from places — one GROUP BY, scales to 1M+ pins at bake time. */
+/** Rebuild pin_grid without wiping first — a failed bake must not empty the map fallback. */
 export async function rebuildPinGrid(db: D1Database): Promise<number> {
-  await db.prepare("DELETE FROM pin_grid").run();
   await db
     .prepare(
       `INSERT INTO pin_grid (g4, count, lat, lng)
        SELECT geohash4, COUNT(*), AVG(lat), AVG(lng)
        FROM places
        WHERE lat IS NOT NULL AND geohash4 IS NOT NULL AND geohash4 != ''
-       GROUP BY geohash4`,
+       GROUP BY geohash4
+       ON CONFLICT(g4) DO UPDATE SET
+         count = excluded.count,
+         lat = excluded.lat,
+         lng = excluded.lng`,
     )
     .run();
+
   const row = await db.prepare("SELECT COUNT(*) AS n FROM pin_grid").first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+/** If a failed bake wiped pin_grid, restore it so low-zoom fallback works. */
+export async function ensurePinGrid(db: D1Database): Promise<number> {
+  const grid =
+    (await db.prepare("SELECT COUNT(*) AS n FROM pin_grid").first<{ n: number }>())?.n ?? 0;
+  if (grid > 0) return grid;
+  const places =
+    (await db.prepare("SELECT COUNT(*) AS n FROM places WHERE lat IS NOT NULL").first<{ n: number }>())?.n ??
+    0;
+  if (places === 0) return 0;
+  await emit(db, `pin_grid empty with ${places} places — rebuilding`, "info");
+  return rebuildPinGrid(db);
 }
 
 /** Slim enrichment for visible pins — no lat/lng/name/type payload. */

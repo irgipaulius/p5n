@@ -4,16 +4,11 @@ import { fetchPlaceDetail } from "./detail/place-detail";
 import { scheduleViewportEnrich } from "./enrich/viewport-enrich";
 import { resolveInitialView, type InitialView, type InitialViewOptions } from "./geo/initial-view";
 import {
-  addGeoJsonPinLayers,
   addBboxPinLayers,
   addGridPinLayers,
   addPinLayers,
-  baseLayerIds,
   bboxPinLayerIds,
-  deltaLayerIds,
-  filteredLayerIds,
   gridPinLayerIds,
-  PIN_CLUSTER_SOURCE_OPTS,
   removeGeoJsonPinLayers,
   setLayerVisibility,
   setScrapePinFeature,
@@ -123,14 +118,15 @@ export class P5nMap {
     };
   }
 
-  /** PMTiles heatmap when zoomed out; compact bbox pins when zoomed in. */
+  /** PMTiles heatmap when zoomed out; compact bbox pins when zoomed in. Never client-cluster. */
   private ensureDeltaOverlay(): void {
     if (!this.map.isStyleLoaded()) {
       this.map.once("load", () => this.ensureDeltaOverlay());
       return;
     }
 
-    const wantCluster = !this.pmtilesActive();
+    // Clustering bubbles are a fallback regress — always use plain bbox pins.
+    const wantCluster = false;
     if (this.map.getSource(this.deltaSourceId) && this.deltaClustered !== wantCluster) {
       removeGeoJsonPinLayers(this.map, this.deltaSourceId);
       this.map.removeSource(this.deltaSourceId);
@@ -138,11 +134,7 @@ export class P5nMap {
     }
 
     addDeltaGeoJsonSource(this.map, this.deltaSourceId, wantCluster);
-    if (wantCluster) {
-      addGeoJsonPinLayers(this.map, this.deltaSourceId, true);
-    } else {
-      addBboxPinLayers(this.map, this.deltaSourceId);
-    }
+    addBboxPinLayers(this.map, this.deltaSourceId);
     this.deltaClustered = wantCluster;
     this.ensureFilteredLayer();
     this.raiseBboxLayers();
@@ -172,9 +164,8 @@ export class P5nMap {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
         promoteId: "id",
-        ...PIN_CLUSTER_SOURCE_OPTS,
       });
-      addGeoJsonPinLayers(this.map, this.filteredSourceId);
+      addBboxPinLayers(this.map, this.filteredSourceId);
     }
   }
 
@@ -203,15 +194,15 @@ export class P5nMap {
       setLayerVisibility(this.map, bboxPinLayerIds(this.deltaSourceId), !this.filterMode);
     } else {
       setLayerVisibility(this.map, vectorPinLayerIds(this.pinsSourceId), !this.filterMode);
-      setLayerVisibility(this.map, deltaLayerIds(this.deltaSourceId), showDelta);
+      setLayerVisibility(this.map, bboxPinLayerIds(this.deltaSourceId), showDelta);
     }
     setLayerVisibility(this.map, gridPinLayerIds(this.gridSourceId), !this.filterMode && useGrid);
-    setLayerVisibility(this.map, filteredLayerIds(this.filteredSourceId), this.filterMode);
+    setLayerVisibility(this.map, bboxPinLayerIds(this.filteredSourceId), this.filterMode);
 
     if (this.activeTypeFilter && !this.filterMode) {
       this.filterTypes(this.activeTypeFilter);
     } else if (this.activeTypeFilter && this.filterMode) {
-      setTypeFilter(this.map, this.activeTypeFilter, filteredLayerIds(this.filteredSourceId));
+      setTypeFilter(this.map, this.activeTypeFilter, bboxPinLayerIds(this.filteredSourceId));
     }
   }
 
@@ -487,10 +478,8 @@ export class P5nMap {
   filterTypes(types: number[] | null): void {
     this.activeTypeFilter = types;
     const layers = this.filterMode
-      ? filteredLayerIds(this.filteredSourceId)
-      : this.pmtilesActive()
-        ? bboxPinLayerIds(this.deltaSourceId)
-        : baseLayerIds(this.pinsSourceId, this.deltaSourceId);
+      ? bboxPinLayerIds(this.filteredSourceId)
+      : bboxPinLayerIds(this.deltaSourceId);
     setTypeFilter(this.map, types, layers);
   }
 
@@ -521,7 +510,7 @@ export class P5nMap {
     this.flushFilteredPins();
     this.applyVisibilityState();
     if (this.activeTypeFilter) {
-      setTypeFilter(this.map, this.activeTypeFilter, filteredLayerIds(this.filteredSourceId));
+      setTypeFilter(this.map, this.activeTypeFilter, bboxPinLayerIds(this.filteredSourceId));
     }
   }
 

@@ -2,8 +2,8 @@ import { clearStaleTileBake, emit, nowIso, rebuildPinGrid, updateTileManifest, w
 import { buildPmtilesBytes, boundsFromGrid, ensurePmtilesBounds, storePmtiles, type BakeProgress } from "./pmtiles-bake";
 import type { Env } from "./types";
 
-/** Stuck "running" (Worker killed) unlocks the Bake button — never auto-restarts. */
-const STALE_BAKE_MS = 12 * 60 * 1000;
+/** Stuck "running" unlocks Bake button — never auto-restarts. Keep short so a dead bake doesn't linger. */
+const STALE_BAKE_MS = 3 * 60 * 1000;
 
 export interface TileBakeStatus {
   bake_status: string;
@@ -113,21 +113,8 @@ export async function runTileBake(env: Env): Promise<void> {
     await emit(db, `tile bake: building PMTiles heatmap for ${total.toLocaleString()} places…`);
 
     await setBakeProgress(db, { phase: "grid", done: 0, total: 1 });
-    const existing =
-      (await db.prepare("SELECT COUNT(*) AS n FROM pin_grid").first<{ n: number }>())?.n ?? 0;
-    let gridCells = existing;
-    if (existing < 100) {
-      gridCells = await rebuildPinGrid(db);
-    } else {
-      try {
-        gridCells = await rebuildPinGrid(db);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!/overload|too long|429/i.test(msg)) throw err;
-        await emit(db, `tile bake: pin_grid rebuild skipped (D1 busy), using ${existing} cached cells`, "info");
-        gridCells = existing;
-      }
-    }
+    // Upsert-only rebuild — never wipe pin_grid first (that blanked the map on timeout).
+    const gridCells = await rebuildPinGrid(db);
     await setBakeProgress(db, { phase: "grid", done: 1, total: 1 });
 
     if (gridCells === 0) {
