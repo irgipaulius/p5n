@@ -10,7 +10,10 @@ import type { Env } from "./types";
 
 const LAYER = "pins";
 const EXTENT = 4096;
-const GRID_HEATMAP_MAX_Z = 8;
+/** z8 was too heavy for Workers CPU — heatmap blurs anyway past z6. */
+const GRID_HEATMAP_MAX_Z = 6;
+/** Cap features per MVT tile; denser cells get summed into a subgrid. */
+const MAX_FEATURES_PER_TILE = 384;
 const E7 = 10_000_000;
 
 type GridRow = { g4: string; count: number; lat: number; lng: number };
@@ -54,6 +57,36 @@ function tilePoint(lng: number, lat: number, z: number, x: number, y: number): [
   return [Math.round(px - x * EXTENT), Math.round(py - y * EXTENT)];
 }
 
+function collapseFeatures(features: GeoJsonVtTile["features"]): GeoJsonVtTile["features"] {
+  if (features.length <= MAX_FEATURES_PER_TILE) return features;
+  const bins = 16;
+  const cell = EXTENT / bins;
+  const acc = new Map<string, { x: number; y: number; count: number }>();
+  for (const f of features) {
+    const pt = f.geometry?.[0]?.[0];
+    if (!pt) continue;
+    const [px, py] = pt;
+    const bx = Math.min(bins - 1, Math.max(0, Math.floor(px / cell)));
+    const by = Math.min(bins - 1, Math.max(0, Math.floor(py / cell)));
+    const key = `${bx},${by}`;
+    const c = Number(f.tags?.count ?? f.tags?.point_count ?? 1) || 1;
+    const cur = acc.get(key);
+    if (cur) cur.count += c;
+    else acc.set(key, { x: Math.round((bx + 0.5) * cell), y: Math.round((by + 0.5) * cell), count: c });
+  }
+  const out: GeoJsonVtTile["features"] = [];
+  let id = 0;
+  for (const b of acc.values()) {
+    out.push({
+      type: 1,
+      geometry: [[b.x, b.y]] as unknown as number[][][],
+      tags: { point_count: b.count, count: b.count },
+      id: id++,
+    });
+  }
+  return out;
+}
+
 /** Per-cell MVT points — one weighted point per geohash4 cell per tile (heatmap blurs density). */
 async function writeGridHeatmapTiles(
   writer: S2PMTilesWriter,
@@ -85,11 +118,15 @@ async function writeGridHeatmapTiles(
       });
     }
 
+    let i = 0;
     for (const bucket of buckets.values()) {
-      const data = encodeTile({ features: bucket.features });
+      const features = collapseFeatures(bucket.features);
+      const data = encodeTile({ features });
       if (!data) continue;
       await writer.writeTileXYZ(z, bucket.x, bucket.y, data);
       written += 1;
+      i += 1;
+      if (i % 32 === 0) await new Promise<void>((r) => setTimeout(r, 0));
     }
 
     await onProgress?.(z - minZ + 1, zoomLevels);

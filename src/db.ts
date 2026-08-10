@@ -767,7 +767,7 @@ export async function reviewsFetched(db: D1Database, placeId: string): Promise<b
   return !!row?.reviews_fetched;
 }
 
-export async function clearStaleTileBake(db: D1Database, staleMs = 2 * 60 * 1000): Promise<boolean> {
+export async function clearStaleTileBake(db: D1Database, staleMs = 12 * 60 * 1000): Promise<boolean> {
   const row = await db
     .prepare("SELECT bake_status, bake_started_at FROM tile_manifest WHERE id = 1")
     .first<{ bake_status: string; bake_started_at: string | null }>();

@@ -43,13 +43,8 @@ import type { CommentApi, Env } from "./types";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     await ensureSchema(writeDb(env));
-    // Always-on crawler + auto tile bake from D1 (non-blocking).
-    ctx.waitUntil(
-      (async () => {
-        await ensureScraping(env, ctx);
-        await maybeAutoBake(env, ctx);
-      })().catch(() => undefined),
-    );
+    // Always-on crawler from D1 (non-blocking). Auto-bake is cron-only — never from fetch.
+    ctx.waitUntil(ensureScraping(env, ctx).catch(() => undefined));
 
     const url = new URL(request.url);
     const { pathname } = url;
@@ -151,11 +146,11 @@ export default {
               await emit(wdb, `on-demand reviews for ${placeId}`);
             }
           } catch (err) {
-            await emit(
-              wdb,
-              `on-demand reviews failed for ${placeId}: ${err instanceof Error ? err.message : err}`,
-              "error",
-            );
+            const msg = err instanceof Error ? err.message : String(err);
+            // D1 overload under scrape+bake — skip quietly; next visit can retry.
+            if (!/overload|queued for too long|SQLITE_BUSY/i.test(msg)) {
+              await emit(wdb, `on-demand reviews failed for ${placeId}: ${msg}`, "error");
+            }
           }
         }
         const includeReviews = url.searchParams.get("reviews") === "1";
