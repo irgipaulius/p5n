@@ -693,12 +693,31 @@ export function mountApp(root: HTMLElement): void {
     if (!p5n.addLivePinIfVisible(pin)) return;
     statusEl.textContent = `+ ${pin.name ?? pin.id}`;
   });
+  es.addEventListener("hello", (ev) => {
+    const data = JSON.parse((ev as MessageEvent).data) as {
+      scrape?: { lat: number; lng: number } | null;
+    };
+    if (data.scrape) p5n.setScrapePosition(data.scrape);
+    void refreshStats();
+  });
+  es.addEventListener("scrape", (ev) => {
+    const data = JSON.parse((ev as MessageEvent).data) as { lat?: number; lng?: number } | null;
+    if (data && typeof data.lat === "number" && typeof data.lng === "number") {
+      p5n.setScrapePosition({ lat: data.lat, lng: data.lng });
+    } else {
+      p5n.setScrapePosition(null);
+    }
+  });
   es.addEventListener("stats", (ev) => {
     const data = JSON.parse((ev as MessageEvent).data);
     if (!(data as { state?: unknown }).state) return;
     applyStats(data);
+    const st = (data as { state?: { paused?: number; last_scrape_lat?: number | null; last_scrape_lng?: number | null } }).state;
+    if (st?.paused) p5n.setScrapePosition(null);
+    else if (st?.last_scrape_lat != null && st?.last_scrape_lng != null) {
+      p5n.setScrapePosition({ lat: st.last_scrape_lat, lng: st.last_scrape_lng });
+    }
   });
-  es.addEventListener("hello", () => refreshStats());
 }
 
 function escapeHtml(s: string): string {

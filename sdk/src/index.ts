@@ -16,6 +16,7 @@ import {
   PIN_CLUSTER_SOURCE_OPTS,
   removeGeoJsonPinLayers,
   setLayerVisibility,
+  setScrapePinFeature,
   setSelectedPinFeature,
   setTypeFilter,
   vectorPinLayerIds,
@@ -86,6 +87,7 @@ export class P5nMap {
   private filterMode = false;
   private activeTypeFilter: number[] | null = null;
   private selectedPin: { id: string; lat: number; lng: number; t: number } | null = null;
+  private scrapePosition: { lat: number; lng: number } | null = null;
 
   private filteredFeatures: GeoJSON.Feature[] = [];
   private pinCache = new PinSessionCache();
@@ -114,6 +116,7 @@ export class P5nMap {
       this.ensureGridLayer();
     }
     setSelectedPinFeature(this.map, this.selectedPin);
+    setScrapePinFeature(this.map, this.scrapePosition);
     this.applyVisibilityState();
     this.layerAttach = () => {
       void this.attachSources();
@@ -436,12 +439,31 @@ export class P5nMap {
     this.flushDeltaPins();
   }
 
-  connectLiveStream(onStats?: (stats: unknown) => void, onPin?: (pin: PinFeature) => void): EventSource {
+  /** Orange cursor — last filter query position while scraping. */
+  setScrapePosition(pos: { lat: number; lng: number } | null): void {
+    this.scrapePosition = pos;
+    setScrapePinFeature(this.map, pos);
+  }
+
+  connectLiveStream(
+    onStats?: (stats: unknown) => void,
+    onPin?: (pin: PinFeature) => void,
+    onScrape?: (pos: { lat: number; lng: number } | null) => void,
+  ): EventSource {
     const es = new EventSource(`${this.config.apiBase}/api/stream`);
     es.addEventListener("place", (ev) => {
       const pin = JSON.parse((ev as MessageEvent).data) as PinFeature;
       this.addLivePin(pin);
       onPin?.(pin);
+    });
+    es.addEventListener("scrape", (ev) => {
+      const data = JSON.parse((ev as MessageEvent).data) as { lat?: number; lng?: number } | null;
+      const pos =
+        data && typeof data.lat === "number" && typeof data.lng === "number"
+          ? { lat: data.lat, lng: data.lng }
+          : null;
+      this.setScrapePosition(pos);
+      onScrape?.(pos);
     });
     es.addEventListener("stats", (ev) => onStats?.(JSON.parse((ev as MessageEvent).data)));
     return es;

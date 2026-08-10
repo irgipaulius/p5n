@@ -52,7 +52,23 @@ export async function emit(
 export async function getState(db: D1Database): Promise<CrawlerState> {
   const row = await db.prepare("SELECT * FROM crawler_state WHERE id = 1").first<CrawlerState>();
   if (!row) throw new Error("crawler_state missing — run migrations");
-  return { ...row, gap_grid_index: row.gap_grid_index ?? 0 };
+  return {
+    ...row,
+    gap_grid_index: row.gap_grid_index ?? 0,
+    last_scrape_lat: row.last_scrape_lat ?? null,
+    last_scrape_lng: row.last_scrape_lng ?? null,
+    last_scrape_at: row.last_scrape_at ?? null,
+  };
+}
+
+export async function updateScrapePosition(db: D1Database, lat: number, lng: number): Promise<void> {
+  const t = nowIso();
+  await db
+    .prepare(
+      "UPDATE crawler_state SET last_scrape_lat = ?, last_scrape_lng = ?, last_scrape_at = ?, updated_at = ? WHERE id = 1",
+    )
+    .bind(lat, lng, t, t)
+    .run();
 }
 
 export async function setPaused(db: D1Database, paused: boolean): Promise<void> {

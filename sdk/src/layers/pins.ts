@@ -592,3 +592,97 @@ export function setSelectedPinFeature(
     ],
   });
 }
+
+const SCRAPE_SOURCE = "pins-scrape";
+
+/** Live scrape cursor — orange pulse, always above data pins. */
+export function ensureScrapePinLayer(map: maplibregl.Map): void {
+  if (!map.getSource(SCRAPE_SOURCE)) {
+    map.addSource(SCRAPE_SOURCE, {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+  }
+  if (!map.getLayer(`${SCRAPE_SOURCE}-pulse`)) {
+    map.addLayer({
+      id: `${SCRAPE_SOURCE}-pulse`,
+      type: "circle",
+      source: SCRAPE_SOURCE,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 18, 8, 28, 12, 36],
+        "circle-color": "#f97316",
+        "circle-opacity": 0.22,
+        "circle-stroke-width": 0,
+      },
+    });
+  }
+  if (!map.getLayer(`${SCRAPE_SOURCE}-ring`)) {
+    map.addLayer({
+      id: `${SCRAPE_SOURCE}-ring`,
+      type: "circle",
+      source: SCRAPE_SOURCE,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 10, 8, 14, 12, 18],
+        "circle-color": "#000000",
+        "circle-opacity": 0,
+        "circle-stroke-width": 3,
+        "circle-stroke-color": "#fb923c",
+        "circle-stroke-opacity": 0.95,
+      },
+    });
+  }
+  if (!map.getLayer(`${SCRAPE_SOURCE}-core`)) {
+    map.addLayer({
+      id: `${SCRAPE_SOURCE}-core`,
+      type: "circle",
+      source: SCRAPE_SOURCE,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 5, 8, 7, 12, 9],
+        "circle-color": "#fff7ed",
+        "circle-opacity": 1,
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ea580c",
+        "circle-stroke-opacity": 1,
+      },
+    });
+  }
+  for (const id of [`${SCRAPE_SOURCE}-pulse`, `${SCRAPE_SOURCE}-ring`, `${SCRAPE_SOURCE}-core`]) {
+    if (map.getLayer(id)) {
+      try {
+        map.moveLayer(id);
+      } catch {
+        /* top */
+      }
+    }
+  }
+}
+
+export function setScrapePinFeature(map: maplibregl.Map, pos: { lat: number; lng: number } | null): void {
+  ensureScrapePinLayer(map);
+  const src = map.getSource(SCRAPE_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  if (!src) return;
+  if (!pos) {
+    src.setData({ type: "FeatureCollection", features: [] });
+    return;
+  }
+  src.setData({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: "scrape-cursor",
+        geometry: { type: "Point", coordinates: [pos.lng, pos.lat] },
+        properties: { role: "scrape" },
+      },
+    ],
+  });
+  for (const id of [`${SCRAPE_SOURCE}-pulse`, `${SCRAPE_SOURCE}-ring`, `${SCRAPE_SOURCE}-core`]) {
+    if (map.getLayer(id)) {
+      try {
+        map.moveLayer(id);
+      } catch {
+        /* top */
+      }
+    }
+  }
+}

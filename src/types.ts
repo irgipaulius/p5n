@@ -49,6 +49,9 @@ export interface CrawlerState {
   crawl_lease_owner: string | null;
   crawl_lease_until: number | null;
   gap_grid_index: number;
+  last_scrape_lat: number | null;
+  last_scrape_lng: number | null;
+  last_scrape_at: string | null;
   updated_at: string;
 }
 

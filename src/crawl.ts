@@ -23,6 +23,7 @@ import {
   resolveJob,
   slimPlace,
   tryAcquireCrawlLease,
+  updateScrapePosition,
   writeDb,
 } from "./db";
 import { markQuerySubdivided, recordQuery, resolveSamplePoints } from "./coverage";
@@ -69,6 +70,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 
     try {
       for (const pt of points) {
+        await updateScrapePosition(db, pt.lat, pt.lng);
         const url = filterUrl(pt.lat, pt.lng);
         const { status, body, data } = await fetchJson(env, url);
         if (status >= 500) throw new Error(`filter HTTP ${status}`);

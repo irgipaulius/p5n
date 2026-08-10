@@ -309,10 +309,22 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
+function scrapePositionPayload(state: Awaited<ReturnType<typeof getState>>): { lat: number; lng: number; at?: string | null } | null {
+  if (state.paused || state.last_scrape_lat == null || state.last_scrape_lng == null) return null;
+  return { lat: state.last_scrape_lat, lng: state.last_scrape_lng, at: state.last_scrape_at };
+}
+
+function crawlActive(state: Awaited<ReturnType<typeof getState>>): boolean {
+  if (state.paused) return false;
+  const now = Date.now() / 1000;
+  return Boolean(state.crawl_lease_owner && (state.crawl_lease_until ?? 0) > now);
+}
+
 function sseStream(env: Env): Response {
   let closed = false;
   const geoCursor = { at: new Date(0).toISOString(), id: "" };
   let lastFullStatsAt = 0;
+  let lastScrapeKey = "";
   const FULL_STATS_MS = 30_000;
 
   const stream = new ReadableStream({
@@ -328,9 +340,12 @@ function sseStream(env: Env): Response {
       };
 
       let afterEvent = await maxEventId(writeDb(env));
-      send("hello", { geoCursor, afterEvent });
+      const state0 = await getState(readDb(env));
+      send("hello", { geoCursor, afterEvent, scrape: scrapePositionPayload(state0) });
       send("stats", await getStats(writeDb(env)));
       lastFullStatsAt = Date.now();
+      const scrape0 = scrapePositionPayload(state0);
+      if (scrape0) lastScrapeKey = `${scrape0.lat}:${scrape0.lng}`;
 
       while (!closed) {
         try {
@@ -357,6 +372,14 @@ function sseStream(env: Env): Response {
             send("log", e);
           }
 
+          const state = await getState(readDb(env));
+          const scrape = scrapePositionPayload(state);
+          const scrapeKey = scrape ? `${scrape.lat}:${scrape.lng}` : "";
+          if (scrapeKey !== lastScrapeKey) {
+            lastScrapeKey = scrapeKey;
+            send("scrape", scrape);
+          }
+
           const now = Date.now();
           if (places.length || evs.length) {
             const lite = now - lastFullStatsAt < FULL_STATS_MS;
@@ -366,7 +389,8 @@ function sseStream(env: Env): Response {
             send("ping", { t: now });
           }
 
-          await new Promise((r) => setTimeout(r, places.length ? 100 : 2000));
+          const pollMs = crawlActive(state) ? 400 : places.length ? 100 : 2000;
+          await new Promise((r) => setTimeout(r, pollMs));
         } catch (err) {
           send("error", { message: err instanceof Error ? err.message : String(err) });
           await new Promise((r) => setTimeout(r, 500));
