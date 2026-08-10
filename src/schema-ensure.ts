@@ -76,4 +76,5 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   );
   await trySql(db, `CREATE INDEX IF NOT EXISTS idx_dq_lat_lng ON discovery_queries(lat, lng)`);
   await trySql(db, `ALTER TABLE crawler_state ADD COLUMN gap_grid_index INTEGER NOT NULL DEFAULT 0`);
+  await trySql(db, `ALTER TABLE discovery_queries ADD COLUMN grid_sampled INTEGER NOT NULL DEFAULT 0`);
 }

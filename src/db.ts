@@ -4,7 +4,6 @@ import { compactEnrich, compactPin, type CompactEnrich, type CompactPin } from "
 import { readDb, writeDb } from "./db-session";
 import {
   importCapHitFromPass,
-  pinGridDensity,
   queryStats,
   seedFrontierDiscoveryCells,
   shouldSkipQuery,
@@ -1168,38 +1167,8 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
   let need = limit - (pendingJobs?.n ?? 0);
   const jobs: { id: string; payload: Record<string, unknown> }[] = [];
 
-  const cells = await db
-    .prepare(
-      `SELECT id, lat, lng FROM discovery_cells
-       WHERE pass_id = ? AND status = 'pending'
-       ORDER BY CASE WHEN id LIKE 'cap:%' THEN 0 WHEN id LIKE 'frontier:%' THEN 1 ELSE 2 END, id ASC
-       LIMIT ?`,
-    )
-    .bind(passId, need * 3)
-    .all<{ id: string; lat: number; lng: number }>();
-
-  for (const c of cells.results ?? []) {
-    if (need <= 0) break;
-    if (await shouldSkipQuery(db, c.lat, c.lng)) {
-      await markCellSkipped(db, passId, c.id);
-      continue;
-    }
-    const density = await pinGridDensity(db, c.lat, c.lng);
-    jobs.push({
-      id: `filter:${passId}:${c.id}`,
-      payload: {
-        lat: c.lat,
-        lng: c.lng,
-        cell_id: c.id,
-        pass_id: passId,
-        mode: "new_only",
-        use_grid: c.id.startsWith("cap:"),
-        pin_density: density,
-      },
-    });
-    need -= 1;
-  }
-
+  // World-gap pass: sweep the 1° world grid with MCP multi-point sampling only.
+  // Legacy cap/frontier/sub cells from pass 1 were blocking the grid (gap_progress stuck at 0).
   let cursor = state.gap_grid_index ?? 0;
   while (need > 0) {
     const cell = worldGridCellAt(cursor);
@@ -1210,7 +1179,6 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
       continue;
     }
 
-    const density = await pinGridDensity(db, cell.lat, cell.lng);
     jobs.push({
       id: `filter:${passId}:world:${cell.id}`,
       payload: {
@@ -1219,8 +1187,7 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
         cell_id: `world:${cell.id}`,
         pass_id: passId,
         mode: "new_only",
-        use_grid: false,
-        pin_density: density,
+        half_deg: 0.5,
       },
     });
     need -= 1;
@@ -1277,6 +1244,7 @@ export async function queueNextDiscoveryCells(db: D1Database, limit = 50): Promi
       cell_id: c.id,
       pass_id: passId,
       mode: state.pass_mode,
+      half_deg: 0.5,
     },
   }));
   return enqueueFilterCellJobs(db, jobs);

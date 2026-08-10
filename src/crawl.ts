@@ -42,10 +42,7 @@ function parseSamplePoints(payload: Record<string, unknown>, lat: number, lng: n
       return { lat: Number(pt.lat), lng: Number(pt.lng) };
     });
   }
-  return resolveSamplePoints(lat, lng, {
-    useGrid: payload.use_grid === true,
-    pinDensity: Number(payload.pin_density ?? 0),
-  });
+  return resolveSamplePoints(lat, lng, { halfDeg: Number(payload.half_deg ?? 0.5) });
 }
 
 async function handleJob(env: Env, job: JobRow, _owner: string) {
@@ -78,7 +75,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         const parsed = data as { status?: string; lieux?: PlaceApi[] };
         if (parsed.status === "ERROR") {
           if (passId != null) {
-            await recordQuery(db, passId, pt.lat, pt.lng, 0, 0);
+            await recordQuery(db, passId, pt.lat, pt.lng, 0, 0, { gridSampled: points.length > 1 });
           }
           continue;
         }
@@ -98,16 +95,20 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         allKnownSeen.push(...knownSeen);
 
         if (passId != null) {
-          await recordQuery(db, passId, pt.lat, pt.lng, places.length, newCount);
+          await recordQuery(db, passId, pt.lat, pt.lng, places.length, newCount, {
+            gridSampled: points.length > 1,
+          });
         }
 
-        const known = await placesCount(db);
-        await emit(
-          db,
-          `filter ${pt.lat},${pt.lng}: wire=${places.length} +${newCount} new (${chunks} chunks, archive=${known}) mode=${mode}`,
-          "info",
-          { http_status: status, wire_bytes: body.length, new: newCount, chunks, points: points.length },
-        );
+        if (newCount > 0 || mode !== "new_only") {
+          const known = await placesCount(db);
+          await emit(
+            db,
+            `filter ${pt.lat},${pt.lng}: wire=${places.length} +${newCount} new (${chunks} chunks, archive=${known}) mode=${mode}`,
+            "info",
+            { http_status: status, wire_bytes: body.length, new: newCount, chunks, points: points.length },
+          );
+        }
       }
 
       if (mode !== "new_only") {
@@ -126,7 +127,12 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         }
       }
 
-      if (anyCapHit && passId != null && subdivideDepth < MAX_SUBDIVIDE_DEPTH) {
+      if (
+        anyCapHit &&
+        passId != null &&
+        subdivideDepth < MAX_SUBDIVIDE_DEPTH &&
+        !(mode === "new_only" && totalNew === 0)
+      ) {
         await markQuerySubdivided(db, centerLat, centerLng);
         const children = subdivisionPoints(centerLat, centerLng, halfDeg);
         await enqueueFilterCellJobs(

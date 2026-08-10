@@ -2,7 +2,6 @@ import {
   CELL_RADIUS_KM,
   FILTER_CAP,
   MERGE_RADIUS_KM,
-  PIN_GRID_DENSITY_THRESHOLD,
   haversineKm,
   samplePointsForCell,
   type SamplePoint,
@@ -43,7 +42,8 @@ export async function shouldSkipQuery(db: D1Database, lat: number, lng: number):
 
   for (const row of res.results ?? []) {
     if (haversineKm(lat, lng, row.lat, row.lng) > MERGE_RADIUS_KM) continue;
-    if (row.cap_hit === 0) return true;
+    // Only trust non-cap queries that used MCP-style multi-point grid sampling.
+    if (row.cap_hit === 0 && (row as { grid_sampled?: number }).grid_sampled === 1) return true;
     if (row.cap_hit === 1 && row.subdivided === 1) return true;
   }
   return false;
@@ -56,12 +56,12 @@ export async function recordQuery(
   lng: number,
   wireCount: number,
   newCount: number,
-  opts: { subdivided?: boolean } = {},
+  opts: { subdivided?: boolean; gridSampled?: boolean } = {},
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO discovery_queries (pass_id, lat, lng, wire_count, new_count, cap_hit, subdivided, queried_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO discovery_queries (pass_id, lat, lng, wire_count, new_count, cap_hit, subdivided, grid_sampled, queried_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       passId,
@@ -71,6 +71,7 @@ export async function recordQuery(
       newCount,
       wireCount >= FILTER_CAP ? 1 : 0,
       opts.subdivided ? 1 : 0,
+      opts.gridSampled ? 1 : 0,
       nowIso(),
     )
     .run();
@@ -203,13 +204,14 @@ export async function seedFrontierDiscoveryCells(db: D1Database, passId: number,
   return points.length;
 }
 
+/** MCP-style sample points — always grid for cells ≥ ~15 km wide (see park4night-mcp _generate_grid). */
 export function resolveSamplePoints(
   lat: number,
   lng: number,
-  opts: { useGrid?: boolean; pinDensity?: number },
+  opts: { halfDeg?: number } = {},
 ): SamplePoint[] {
-  if (opts.useGrid || (opts.pinDensity ?? 0) >= PIN_GRID_DENSITY_THRESHOLD) {
-    return samplePointsForCell(lat, lng, CELL_RADIUS_KM);
-  }
-  return [{ lat, lng }];
+  const halfDeg = opts.halfDeg ?? 0.5;
+  const radiusKm = Math.min(CELL_RADIUS_KM, halfDeg * 111);
+  if (radiusKm < 15) return [{ lat, lng }];
+  return samplePointsForCell(lat, lng, radiusKm);
 }
