@@ -1,8 +1,7 @@
-import { handleCrawlChainRequest, kickCrawlChain, runCrawlBurst, runCrawlLoop } from "./crawl";
+import { handleCrawlChainRequest, runCrawlBurst, runCrawlLoop } from "./crawl";
 import {
   bumpMaxPlaces,
   commentsUrl,
-  crawlWorkRemaining,
   emit,
   enqueueJob,
   eventsSince,
@@ -20,13 +19,9 @@ import {
   queueNextDiscoveryCells,
   readDb,
   recentEvents,
-  reclaimCrawlLease,
   reclaimStaleLeases,
   reviewsFetched,
-  setContinuousPaused,
-  setPaused,
   startPass,
-  tryAcquireCrawlLease,
   writeDb,
 } from "./db";
 import {
@@ -40,7 +35,7 @@ import {
   handleTilePins,
 } from "./geo-api";
 import { buildEuropeGrid } from "./placeTypes";
-import { pauseScrape, resumeScrape, startScrape } from "./scrape";
+import { ensureScraping } from "./scrape";
 import { getTileBakeStatus, listTileChunks, readTileBlob, runTileBake, startTileBake } from "./tile-bake";
 import { ensureSchema } from "./schema-ensure";
 import type { CommentApi, Env } from "./types";
@@ -48,6 +43,8 @@ import type { CommentApi, Env } from "./types";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     await ensureSchema(writeDb(env));
+    // Always-on crawler: resume from D1 on any worker wake (non-blocking).
+    ctx.waitUntil(ensureScraping(env, ctx).catch(() => undefined));
 
     const url = new URL(request.url);
     const { pathname } = url;
@@ -175,41 +172,22 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/scrape/start") {
-        const result = await startScrape(env);
-        kickCrawlChain(env, ctx);
-        await emit(
-          writeDb(env),
-          result.resumed
-            ? `scrape resumed — world gap-fill pass #${result.pass_id}`
-            : `scrape started — world gap-fill pass #${result.pass_id} (${result.cells} grid slots)`,
-        );
-        return json({ ok: true, ...result });
+        return json(await ensureScraping(env, ctx));
       }
 
       if (request.method === "POST" && pathname === "/api/scrape/pause") {
-        await pauseScrape(env);
-        await emit(writeDb(env), "scrape paused — no more downloads");
-        return json({ ok: true, paused: true });
+        // Pause disabled — scraper is always on from D1 cursor.
+        await ensureScraping(env, ctx);
+        return json({ ok: true, paused: false, always_on: true });
       }
 
       if (request.method === "POST" && pathname === "/api/scrape/resume") {
-        const result = await resumeScrape(env);
-        kickCrawlChain(env, ctx);
-        await emit(writeDb(env), "scrape resumed");
-        return json({ ok: true, ...result });
+        return json(await ensureScraping(env, ctx));
       }
 
       if (request.method === "POST" && pathname === "/api/scrape/toggle") {
-        const state = await getState(readDb(env));
-        if (state.paused) {
-          const result = await resumeScrape(env);
-          kickCrawlChain(env, ctx);
-          await emit(writeDb(env), "scrape resumed");
-          return json({ ok: true, ...result, action: "resume" });
-        }
-        await pauseScrape(env);
-        await emit(writeDb(env), "scrape paused — no more downloads");
-        return json({ ok: true, paused: true, action: "pause" });
+        const result = await ensureScraping(env, ctx);
+        return json({ ...result, action: "ensure", paused: false });
       }
 
       if (request.method === "POST" && pathname === "/api/crawl") {
@@ -248,16 +226,12 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/control/continuous/pause") {
-        await setContinuousPaused(writeDb(env), true);
-        await emit(writeDb(env), "continuous crawl paused — resume will continue this pass");
-        return json({ ok: true, continuous_paused: true });
+        await ensureScraping(env, ctx);
+        return json({ ok: true, continuous_paused: false, always_on: true });
       }
 
       if (request.method === "POST" && pathname === "/api/control/continuous/resume") {
-        await setContinuousPaused(writeDb(env), false);
-        await reclaimStaleLeases(writeDb(env));
-        await queueNextDiscoveryCells(writeDb(env), 5);
-        await emit(writeDb(env), "continuous crawl resumed");
+        await ensureScraping(env, ctx);
         return json({ ok: true, continuous_paused: false });
       }
 
@@ -267,14 +241,12 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/control/pause") {
-        await setPaused(writeDb(env), true);
-        await emit(writeDb(env), "paused via dashboard");
-        return json({ ok: true, paused: true });
+        await ensureScraping(env, ctx);
+        return json({ ok: true, paused: false, always_on: true });
       }
 
       if (request.method === "POST" && pathname === "/api/control/resume") {
-        await setPaused(writeDb(env), false);
-        await emit(writeDb(env), "resumed via dashboard");
+        await ensureScraping(env, ctx);
         return json({ ok: true, paused: false });
       }
 
@@ -299,23 +271,16 @@ export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const db = writeDb(env);
     await ensureSchema(db);
-    const state = await getState(db);
-    if (state.paused || state.storage_handbrake) return;
-    await reclaimStaleLeases(db);
-    await reclaimCrawlLease(db);
-    await queueNextDiscoveryCells(db, 24);
-    if (!(await crawlWorkRemaining(db))) return;
-    kickCrawlChain(env, ctx);
+    await ensureScraping(env, ctx);
   },
 } satisfies ExportedHandler<Env>;
 
 function scrapePositionPayload(state: Awaited<ReturnType<typeof getState>>): { lat: number; lng: number; at?: string | null } | null {
-  if (state.paused || state.last_scrape_lat == null || state.last_scrape_lng == null) return null;
+  if (state.last_scrape_lat == null || state.last_scrape_lng == null) return null;
   return { lat: state.last_scrape_lat, lng: state.last_scrape_lng, at: state.last_scrape_at };
 }
 
 function crawlActive(state: Awaited<ReturnType<typeof getState>>): boolean {
-  if (state.paused) return false;
   const now = Date.now() / 1000;
   return Boolean(state.crawl_lease_owner && (state.crawl_lease_until ?? 0) > now);
 }

@@ -45,8 +45,6 @@ export function mountApp(root: HTMLElement): void {
 
       <div class="admin-wrap" id="admin-wrap">
         <div class="float float-scrape glass">
-          <button type="button" id="btn-start" class="btn btn-accent">Start scrape</button>
-          <button type="button" id="btn-toggle" class="btn">Pause</button>
           <button type="button" id="btn-bake" class="btn" title="Build PMTiles heatmap pyramid and publish to tile storage">Bake tiles</button>
           <div class="stats" id="stats">…</div>
           <span class="status" id="status"></span>
@@ -106,8 +104,6 @@ export function mountApp(root: HTMLElement): void {
   const statusEl = root.querySelector("#status") as HTMLElement;
   const searchInput = root.querySelector("#search") as HTMLInputElement;
   const searchMeta = root.querySelector("#search-meta") as HTMLElement;
-  const btnStart = root.querySelector("#btn-start") as HTMLButtonElement;
-  const btnToggle = root.querySelector("#btn-toggle") as HTMLButtonElement;
   const btnBake = root.querySelector("#btn-bake") as HTMLButtonElement;
   const bakeStatusEl = root.querySelector("#bake-status") as HTMLElement;
   const drawer = root.querySelector("#drawer") as HTMLElement;
@@ -134,7 +130,6 @@ export function mountApp(root: HTMLElement): void {
   p5n.map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "bottom-right");
   p5n.map.addControl(new maplibregl.ScaleControl(), "bottom-left");
 
-  let scraping = false;
   let baking = false;
   let bakePollTimer: number | undefined;
   let attributes: AttributeDef[] = [];
@@ -530,7 +525,6 @@ export function mountApp(root: HTMLElement): void {
         bake_error?: string | null;
       };
     };
-    scraping = s.state?.paused === 0;
     const dbMb = s.db_mb ?? 0;
     const limitMb = s.db_limit_mb ?? 4608;
     const dbClass = dbMb >= limitMb * 0.85 ? "stats-warn" : "";
@@ -547,17 +541,13 @@ export function mountApp(root: HTMLElement): void {
         ? `<span class="stats-baked" title="PMTiles v${tm.version}">${tm.place_count ?? 0} pins · ${tm.bytes ? `${(tm.bytes / 1024 / 1024).toFixed(1)} MB MVT` : `${gridCells.toLocaleString()} grid cells`}</span>`
         : "";
     statsEl.innerHTML = `<span>${s.places ?? 0} pins</span><span class="${dbClass}">${dbMb.toFixed(1)} MB</span><span>${s.jobs?.pending ?? 0} queue</span>${passLine}${bakedLine}`;
-    btnToggle.textContent = scraping ? "Pause" : "Resume";
-    btnToggle.classList.toggle("btn-accent", !scraping);
-    btnStart.disabled = scraping || !!s.state?.storage_handbrake;
     applyBakeUi(tm);
     if (s.state?.storage_handbrake) {
       statusEl.textContent = "storage full";
       statusEl.classList.add("status-error");
     } else if (!baking) {
       statusEl.classList.remove("status-error");
-      if (scraping) statusEl.textContent = s.pass?.mode === "world_gap" ? "world sweep" : "scraping";
-      else if (s.pass?.total && s.pass.done === s.pass.total && !s.pass.pending) statusEl.textContent = "complete";
+      if (s.pass?.mode === "world_gap") statusEl.textContent = "world sweep";
       else if (!p5n.hasBakedTiles()) statusEl.textContent = "idle";
     }
   }
@@ -642,21 +632,6 @@ export function mountApp(root: HTMLElement): void {
     await refreshStats();
   }
 
-  btnStart.addEventListener("click", () => {
-    btnStart.disabled = true;
-    statusEl.textContent = "starting…";
-    void post("/api/scrape/start").then(refreshStats).then(() => {
-      statusEl.textContent = "scraping";
-    });
-  });
-
-  btnToggle.addEventListener("click", () => {
-    void post("/api/scrape/toggle").then(refreshStats).then(() => {
-      statusEl.textContent = scraping ? "scraping" : "paused";
-      if (!scraping) btnStart.disabled = false;
-    });
-  });
-
   btnBake.addEventListener("click", () => {
     btnBake.disabled = true;
     bakeStatusEl.textContent = "starting bake…";
@@ -714,9 +689,8 @@ export function mountApp(root: HTMLElement): void {
     const data = JSON.parse((ev as MessageEvent).data);
     if (!(data as { state?: unknown }).state) return;
     applyStats(data);
-    const st = (data as { state?: { paused?: number; last_scrape_lat?: number | null; last_scrape_lng?: number | null } }).state;
-    if (st?.paused) p5n.setScrapePosition(null);
-    else if (st?.last_scrape_lat != null && st?.last_scrape_lng != null) {
+    const st = (data as { state?: { last_scrape_lat?: number | null; last_scrape_lng?: number | null } }).state;
+    if (st?.last_scrape_lat != null && st?.last_scrape_lng != null) {
       p5n.setScrapePosition({ lat: st.last_scrape_lat, lng: st.last_scrape_lng });
     }
   });

@@ -67,7 +67,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 
   if (job.kind === "filter_cell") {
     const state = await getState(db);
-    if (state.paused) throw new Error("scraper paused");
+    if (state.storage_handbrake) throw new Error("storage handbrake");
 
     const centerLat = Number(payload.lat);
     const centerLng = Number(payload.lng);
@@ -241,7 +241,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 
   if (job.kind === "place_reviews" || job.kind === "rescrape_place") {
     const state = await getState(db);
-    if (state.paused) throw new Error("scraper paused");
+    if (state.storage_handbrake) throw new Error("storage handbrake");
 
     const placeId = String(payload.place_id);
     const url = commentsUrl(placeId);
@@ -263,7 +263,7 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
 export async function processOneJob(env: Env, owner: string): Promise<"did_work" | "idle" | "paused"> {
   const db = writeDb(env);
   const state = await getState(db);
-  if (state.paused) return "paused";
+  if (state.storage_handbrake) return "paused";
 
   const job = await claimJob(db, owner);
   if (!job) return "idle";
@@ -281,6 +281,8 @@ export async function processOneJob(env: Env, owner: string): Promise<"did_work"
       outcome === "retry" ? "info" : "error",
       { attempts: job.attempts },
     );
+    // Keep the sweep moving even after a permanent error (skip) or while retrying.
+    await advancePass(db);
   }
   return "did_work";
 }
@@ -329,16 +331,11 @@ export async function runCrawlLoop(
 
     while (steps < maxSteps && (deadline == null || Date.now() < deadline)) {
       const result = await processOneJob(env, owner);
-      if (result === "paused") return { steps, stopped: "paused" };
+      if (result === "paused") return { steps, stopped: "handbrake" };
       if (result === "idle") {
         await queueNextDiscoveryCells(db, 24);
         if (!(await crawlWorkRemaining(db))) {
           await advancePass(db);
-          const state = await getState(db);
-          if (state.paused && !state.pass_mode) {
-            await emit(db, "queue empty — crawl loop stopping");
-            return { steps, stopped: "empty" };
-          }
           if (!(await crawlWorkRemaining(db))) {
             return { steps, stopped: "empty" };
           }
@@ -390,7 +387,7 @@ export async function scheduleCrawlChain(
   ctx: ExecutionContext,
   result: { stopped: string },
 ): Promise<void> {
-  if (result.stopped === "paused" || result.stopped === "empty") return;
+  if (result.stopped === "handbrake" || result.stopped === "empty") return;
 
   const db = writeDb(env);
   if (result.stopped === "no_lease") await reclaimCrawlLease(db);

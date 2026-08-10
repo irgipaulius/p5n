@@ -253,7 +253,7 @@ export async function enqueueFilterCellJobs(
 
 export async function claimJob(db: D1Database, owner: string, leaseSeconds = 60): Promise<JobRow | null> {
   const state = await getState(db);
-  if (state.paused || state.storage_handbrake) return null;
+  if (state.storage_handbrake) return null;
 
   const now = Date.now() / 1000;
   const row = await db
@@ -726,7 +726,7 @@ export async function advancePass(db: D1Database): Promise<void> {
 /** True while a discovery pass or job queue still has work. */
 export async function crawlWorkRemaining(db: D1Database): Promise<boolean> {
   const state = await getState(db);
-  if (state.paused || state.storage_handbrake) return false;
+  if (state.storage_handbrake) return false;
 
   const activeJobs = await db
     .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'running')`)
@@ -734,7 +734,7 @@ export async function crawlWorkRemaining(db: D1Database): Promise<boolean> {
   if ((activeJobs?.n ?? 0) > 0) return true;
 
   const passId = state.pass_id || 0;
-  if (!passId || !state.pass_mode || state.continuous_paused) return false;
+  if (!passId || !state.pass_mode) return false;
 
   if (state.pass_mode === "world_gap") {
     if ((state.sweep_r_km ?? 0) < SWEEP_R_MAX_KM) return true;
@@ -1235,7 +1235,7 @@ export async function markCellSkipped(db: D1Database, passId: number, cellId: st
  */
 export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise<number> {
   const state = await getState(db);
-  if (state.continuous_paused || state.pass_mode !== "world_gap") return 0;
+  if (state.pass_mode !== "world_gap") return 0;
   const passId = state.pass_id || 0;
   if (!passId) return 0;
 
@@ -1358,7 +1358,6 @@ export async function queueNextDiscoveryCells(db: D1Database, limit = 50): Promi
   if (state.pass_mode === "world_gap") {
     return queueGapDiscoveryJobs(db, limit);
   }
-  if (state.continuous_paused) return 0;
   const passId = state.pass_id || 0;
   if (!passId || !state.pass_mode) return 0;
 
@@ -1468,7 +1467,6 @@ export async function passProgress(db: D1Database) {
 export async function maybeCompletePass(db: D1Database): Promise<boolean> {
   const state = await getState(db);
   if (!state.pass_id || !state.pass_mode) return false;
-  if (state.continuous_paused) return false;
 
   const prog = await passProgress(db);
   const pendingJobs = await db
@@ -1478,15 +1476,14 @@ export async function maybeCompletePass(db: D1Database): Promise<boolean> {
     if (state.pass_mode === "world_gap" && (state.sweep_r_km ?? 0) < SWEEP_R_MAX_KM) {
       return false;
     }
+    // World lap finished — clear mode so ensureScraping starts the next lap from DB.
     await db
-      .prepare(
-        `UPDATE crawler_state SET paused = 1, continuous_paused = 1, pass_mode = '', updated_at = ? WHERE id = 1`,
-      )
+      .prepare(`UPDATE crawler_state SET pass_mode = '', updated_at = ? WHERE id = 1`)
       .bind(nowIso())
       .run();
     await emit(
       db,
-      `Scrape complete — pass #${prog.pass_id}: ${prog.done} cells done, ${prog.error} errors. Scraper idle.`,
+      `World sweep lap #${prog.pass_id} finished (${prog.done} cells). Next cron starts a new lap.`,
       "info",
       { pass_id: prog.pass_id, done: prog.done, error: prog.error },
     );

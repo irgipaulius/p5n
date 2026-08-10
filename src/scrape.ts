@@ -1,111 +1,113 @@
 import type { Env } from "./types";
 import {
+  crawlWorkRemaining,
   emit,
   enqueueJob,
   getState,
   placesCount,
   queueNextDiscoveryCells,
   reclaimStaleLeases,
-  setContinuousPaused,
-  setPaused,
   startWorldGapPass,
   writeDb,
 } from "./db";
-import { estimateSweepTotal, STEP_KM_INITIAL } from "./discovery-grid";
+import { estimateSweepTotal, STEP_KM_INITIAL, SWEEP_R_MAX_KM } from "./discovery-grid";
+import { kickCrawlChain } from "./crawl";
 
 const GAP_QUEUE_BATCH = 12;
 
-/** Start or resume the adaptive Germany→world sweep. */
-export async function startScrape(env: Env): Promise<{
-  paused: boolean;
+export type EnsureResult = {
+  ok: boolean;
+  reason?: string;
   pass_id: number;
   cells: number;
   resumed: boolean;
-  cap_imported?: number;
-  frontier?: number;
-}> {
+  kicked: boolean;
+};
+
+/**
+ * Always-on scrape: resume the adaptive world sweep from D1 crawler_state.
+ * Ignores pause flags (storage handbrake still stops writes). Safe to call from cron / boot.
+ */
+export async function ensureScraping(env: Env, ctx?: ExecutionContext): Promise<EnsureResult> {
   const db = writeDb(env);
   await reclaimStaleLeases(db);
 
-  const state = await getState(db);
+  let state = await getState(db);
   if (state.storage_handbrake) {
-    throw new Error("storage handbrake active — DB at 4.5 GB limit; refactor schema before scraping");
+    return {
+      ok: false,
+      reason: "storage_handbrake",
+      pass_id: state.pass_id || 0,
+      cells: 0,
+      resumed: false,
+      kicked: false,
+    };
   }
 
-  let passId = state.pass_id || 0;
-  let cellCount = estimateSweepTotal(STEP_KM_INITIAL);
-  let resumed = false;
-  let capImported = 0;
-  let frontier = 0;
-
-  // Fresh adaptive pass when: no pass, wrong mode, or pre-adaptive fixed-grid state (sweep_step_km == 0).
-  const needsFreshPass =
-    !passId || state.pass_mode !== "world_gap" || !(state.sweep_step_km > 0);
-
-  if (needsFreshPass) {
-    const started = await startWorldGapPass(db);
-    passId = started.passId;
-    capImported = started.capImported;
-    frontier = started.frontier;
-    await emit(
-      db,
-      `Adaptive world sweep started — pass #${passId}, origin Germany, step ${STEP_KM_INITIAL}km` +
-        (capImported ? `, ${capImported} prior cap-hits imported` : ""),
-      "info",
-      { pass_id: passId, gap_total: cellCount, cap_imported: capImported, adaptive: true },
-    );
-  } else {
-    resumed = true;
-    await setContinuousPaused(db, false);
-    // Drop wire-era densify storms; floor step so archived clusters get skipped faster.
+  // Pause is obsolete — clear any leftover flags so cron keeps moving.
+  if (state.paused || state.continuous_paused) {
     await db
       .prepare(
-        `UPDATE jobs SET status = 'done', updated_at = ?
-         WHERE kind = 'filter_cell' AND status IN ('pending', 'running')
-           AND payload_json LIKE '%"role":"subdivide"%'`,
+        `UPDATE crawler_state SET paused = 0, continuous_paused = 0, updated_at = ? WHERE id = 1`,
       )
       .bind(new Date().toISOString())
       .run();
-    if ((state.sweep_step_km || 0) < STEP_KM_INITIAL) {
-      await db
-        .prepare(`UPDATE crawler_state SET sweep_step_km = ?, updated_at = ? WHERE id = 1`)
-        .bind(STEP_KM_INITIAL, new Date().toISOString())
-        .run();
-    }
-    await emit(db, `Adaptive world sweep resumed — pass #${passId}`, "info", {
-      pass_id: passId,
-      gap_progress: state.gap_grid_index ?? 0,
-      sweep_r_km: state.sweep_r_km,
-      sweep_step_km: Math.max(state.sweep_step_km || 0, STEP_KM_INITIAL),
-    });
+    state = await getState(db);
   }
 
-  await setPaused(db, false);
+  const cellCount = estimateSweepTotal(state.sweep_step_km || STEP_KM_INITIAL);
+  let passId = state.pass_id || 0;
+  let resumed = false;
+
+  const sweepDone =
+    state.pass_mode === "world_gap" && (state.sweep_r_km ?? 0) >= SWEEP_R_MAX_KM;
+
+  if (!passId || state.pass_mode !== "world_gap" || sweepDone) {
+    // No active sweep (or finished a full-world lap) → new pass. Cursor lives in D1.
+    const started = await startWorldGapPass(db);
+    passId = started.passId;
+    await emit(
+      db,
+      sweepDone
+        ? `World sweep lap complete — starting pass #${passId} from Germany`
+        : `Adaptive world sweep armed — pass #${passId}, origin Germany (DB cursor)`,
+      "info",
+      { pass_id: passId, gap_total: cellCount, adaptive: true },
+    );
+  } else {
+    resumed = true;
+  }
+
   await queueNextDiscoveryCells(db, GAP_QUEUE_BATCH);
 
-  return {
-    paused: false,
-    pass_id: passId,
-    cells: cellCount,
-    resumed,
-    cap_imported: capImported,
-    frontier,
-  };
+  let kicked = false;
+  if (ctx && (await crawlWorkRemaining(db))) {
+    kickCrawlChain(env, ctx);
+    kicked = true;
+  }
+
+  return { ok: true, pass_id: passId, cells: cellCount, resumed, kicked };
 }
 
-export async function pauseScrape(env: Env): Promise<{ paused: boolean }> {
-  await setPaused(env.DB, true);
-  return { paused: true };
+/** @deprecated use ensureScraping — kept for old /api/scrape/start callers */
+export async function startScrape(env: Env, ctx?: ExecutionContext): Promise<EnsureResult> {
+  return ensureScraping(env, ctx);
 }
 
-export async function resumeScrape(env: Env): Promise<ReturnType<typeof startScrape>> {
-  return startScrape(env);
+/** @deprecated pause is disabled — scraper is always on */
+export async function pauseScrape(_env: Env): Promise<{ paused: boolean }> {
+  return { paused: false };
 }
 
-/** @deprecated spiral seed — only used when no pass is active and queue is empty */
+/** @deprecated use ensureScraping */
+export async function resumeScrape(env: Env, ctx?: ExecutionContext): Promise<EnsureResult> {
+  return ensureScraping(env, ctx);
+}
+
+/** @deprecated spiral seed when no pass — ensureScraping covers this */
 export async function seedFilterJob(db: D1Database, env: Env): Promise<string | null> {
   const state = await getState(db);
-  if (state.paused || state.storage_handbrake) return null;
+  if (state.storage_handbrake) return null;
   if (state.pass_id && state.pass_mode) {
     await queueNextDiscoveryCells(db, 1);
     return null;
