@@ -516,6 +516,8 @@ export function mountApp(root: HTMLElement): void {
         queries_new_pins?: number;
         gap_progress?: number;
         gap_total?: number;
+        sweep_r_km?: number;
+        sweep_step_km?: number;
       };
       tile_manifest?: {
         version?: number;
@@ -534,7 +536,7 @@ export function mountApp(root: HTMLElement): void {
     const dbClass = dbMb >= limitMb * 0.85 ? "stats-warn" : "";
     const passLine =
       s.pass?.mode === "world_gap" && (s.pass.gap_total ?? 0) > 0
-        ? `<span title="${s.pass.queries_run ?? 0} queries, +${s.pass.queries_new_pins ?? 0} new">${s.pass.gap_progress ?? 0}/${s.pass.gap_total} grid · ${s.pass.queries_run ?? 0}q</span>`
+        ? `<span title="${s.pass.queries_run ?? 0} queries, +${s.pass.queries_new_pins ?? 0} new, step ${Number(s.pass.sweep_step_km ?? 0).toFixed(1)} km, r ${Number(s.pass.sweep_r_km ?? 0).toFixed(0)} km">${s.pass.gap_progress ?? 0} probes · ${Number(s.pass.sweep_r_km ?? 0).toFixed(0)}km out · step ${Number(s.pass.sweep_step_km ?? 0).toFixed(0)}km · ${s.pass.queries_run ?? 0}q</span>`
         : s.pass?.total && s.pass.total > 0
           ? `<span>${s.pass.done}/${s.pass.total} cells${s.pass.skipped ? ` (${s.pass.skipped} skip)` : ""}</span>`
           : "";
@@ -554,7 +556,7 @@ export function mountApp(root: HTMLElement): void {
       statusEl.classList.add("status-error");
     } else if (!baking) {
       statusEl.classList.remove("status-error");
-      if (scraping) statusEl.textContent = s.pass?.mode === "world_gap" ? "gap-fill" : "scraping";
+      if (scraping) statusEl.textContent = s.pass?.mode === "world_gap" ? "world sweep" : "scraping";
       else if (s.pass?.total && s.pass.done === s.pass.total && !s.pass.pending) statusEl.textContent = "complete";
       else if (!p5n.hasBakedTiles()) statusEl.textContent = "idle";
     }

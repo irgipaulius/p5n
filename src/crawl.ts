@@ -24,10 +24,20 @@ import {
   slimPlace,
   tryAcquireCrawlLease,
   updateScrapePosition,
+  updateSweepStepKm,
   writeDb,
 } from "./db";
 import { markQuerySubdivided, recordQuery, resolveSamplePoints } from "./coverage";
-import { FILTER_CAP, MAX_SUBDIVIDE_DEPTH, subdivisionPoints, type SamplePoint } from "./discovery-grid";
+import {
+  FILTER_CAP,
+  MAX_SUBDIVIDE_DEPTH,
+  farthestPlaceKm,
+  halfDegForStepKm,
+  mergeSweepStep,
+  stepKmFromResult,
+  subdivisionPointsKm,
+  type SamplePoint,
+} from "./discovery-grid";
 import type { CommentApi, Env, JobRow, PlaceApi } from "./types";
 
 function sleep(ms: number): Promise<void> {
@@ -43,7 +53,11 @@ function parseSamplePoints(payload: Record<string, unknown>, lat: number, lng: n
       return { lat: Number(pt.lat), lng: Number(pt.lng) };
     });
   }
-  return resolveSamplePoints(lat, lng, { halfDeg: Number(payload.half_deg ?? 0.5) });
+  const stepKm = payload.step_km != null ? Number(payload.step_km) : undefined;
+  return resolveSamplePoints(lat, lng, {
+    halfDeg: Number(payload.half_deg ?? 0.5),
+    stepKm,
+  });
 }
 
 async function handleJob(env: Env, job: JobRow, _owner: string) {
@@ -59,13 +73,15 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
     const cellId = payload.cell_id ? String(payload.cell_id) : null;
     const passId = payload.pass_id != null ? Number(payload.pass_id) : null;
     const mode = String(payload.mode || "full");
+    const role = String(payload.role || "cell");
     const subdivideDepth = Number(payload.subdivide_depth ?? 0);
-    const halfDeg = Number(payload.half_deg ?? 0.5);
+    const stepKmHint = Number(payload.step_km ?? state.sweep_step_km ?? 14);
     const points = parseSamplePoints(payload, centerLat, centerLng);
 
     let totalWire = 0;
     let totalNew = 0;
     let anyCapHit = false;
+    let maxFarthestKm: number | null = null;
     const allKnownSeen: PlaceApi[] = [];
 
     try {
@@ -81,15 +97,21 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         if (parsed.status === "ERROR") {
           if (passId != null) {
             await recordQuery(db, passId, pt.lat, pt.lng, 0, 0, {
-              gridSampled: points.length > 1 || mode === "new_only",
+              gridSampled: true,
             });
           }
+          // Empty ERROR on first ring point → sparse; don't burn the rest.
           if (pi === 0 && points.length > 1) break;
           continue;
         }
         if (parsed.status !== "OK") throw new Error(`filter not OK: ${body.slice(0, 200)}`);
 
         const places = parsed.lieux ?? [];
+        const farthest = farthestPlaceKm(pt.lat, pt.lng, places);
+        if (farthest != null) {
+          maxFarthestKm = maxFarthestKm == null ? farthest : Math.max(maxFarthestKm, farthest);
+        }
+
         const { newCount, knownSeen, chunks } = await planAndEnqueueFilterIngest(db, places, {
           lat: pt.lat,
           lng: pt.lng,
@@ -97,28 +119,49 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
           passId,
         });
 
-        totalWire += places.length;
+        totalWire = Math.max(totalWire, places.length);
         totalNew += newCount;
         if (places.length >= FILTER_CAP) anyCapHit = true;
         allKnownSeen.push(...knownSeen);
 
         if (passId != null) {
           await recordQuery(db, passId, pt.lat, pt.lng, places.length, newCount, {
-            gridSampled: points.length > 1 || mode === "new_only",
+            gridSampled: true,
           });
         }
 
+        // Sparse center: skip remaining ring probes (step will grow).
         if (pi === 0 && places.length === 0 && points.length > 1) break;
+        // Near-empty: still no need for full ring.
+        if (pi === 0 && places.length < 5 && places.length < FILTER_CAP && points.length > 1) break;
+        // Cap-hit: densify this point instead of burning the rest of the ring.
+        if (places.length >= FILTER_CAP) break;
 
         if (newCount > 0 || mode !== "new_only") {
           const known = await placesCount(db);
           await emit(
             db,
-            `filter ${pt.lat},${pt.lng}: wire=${places.length} +${newCount} new (${chunks} chunks, archive=${known}) mode=${mode}`,
+            `filter ${pt.lat},${pt.lng}: wire=${places.length} +${newCount} new (${chunks} chunks, archive=${known}) mode=${mode} step~${stepKmHint.toFixed(1)}km`,
             "info",
-            { http_status: status, wire_bytes: body.length, new: newCount, chunks, points: points.length },
+            {
+              http_status: status,
+              wire_bytes: body.length,
+              new: newCount,
+              chunks,
+              points: points.length,
+              farthest_km: farthest,
+              role,
+            },
           );
         }
+      }
+
+      // Adapt global walk step from this probe (spiral jobs drive the frontier speed).
+      if (role === "spiral" || role === "cell") {
+        const observed = stepKmFromResult(anyCapHit ? FILTER_CAP : totalWire, maxFarthestKm);
+        const prev = state.sweep_step_km > 0 ? state.sweep_step_km : stepKmHint;
+        const next = mergeSweepStep(prev, observed, anyCapHit);
+        await updateSweepStepKm(db, next);
       }
 
       if (mode !== "new_only") {
@@ -137,14 +180,12 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
         }
       }
 
-      if (
-        anyCapHit &&
-        passId != null &&
-        subdivideDepth < MAX_SUBDIVIDE_DEPTH &&
-        !(mode === "new_only" && totalNew === 0)
-      ) {
+      // Cap-hit → densify around this point (even if all pins already known — fills holes).
+      if (anyCapHit && passId != null && subdivideDepth < MAX_SUBDIVIDE_DEPTH) {
         await markQuerySubdivided(db, centerLat, centerLng);
-        const children = subdivisionPoints(centerLat, centerLng, halfDeg);
+        const offsetKm = Math.max(1.5, (maxFarthestKm ?? 5) * 0.5);
+        const children = subdivisionPointsKm(centerLat, centerLng, offsetKm);
+        const childStep = Math.max(2.5, offsetKm);
         await enqueueFilterCellJobs(
           db,
           children.map((c) => ({
@@ -155,8 +196,11 @@ async function handleJob(env: Env, job: JobRow, _owner: string) {
               cell_id: `sub:${subdivideDepth + 1}:${c.lat.toFixed(4)}:${c.lng.toFixed(4)}`,
               pass_id: passId,
               mode: "new_only",
+              role: "subdivide",
               subdivide_depth: subdivideDepth + 1,
-              half_deg: halfDeg / 2,
+              half_deg: halfDegForStepKm(childStep, c.lat),
+              step_km: childStep,
+              points: [{ lat: c.lat, lng: c.lng }],
             },
           })),
         );
@@ -266,7 +310,7 @@ export async function runCrawlLoop(
         .first<{ n: number }>();
       if (known === 0 && (pending?.n ?? 0) === 0) {
         const jid = `filter:${lat.toFixed(5)}:${lng.toFixed(5)}`;
-        await enqueueJob(db, "filter_cell", { lat, lng, mode: "new_only" }, jid);
+        await enqueueJob(db, "filter_cell", { lat, lng, mode: "new_only", role: "spiral" }, jid);
         await emit(db, `enqueued filter cell ${lat},${lng}`, "info", { job_id: jid });
       }
     }

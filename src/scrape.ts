@@ -11,11 +11,11 @@ import {
   startWorldGapPass,
   writeDb,
 } from "./db";
-import { worldGapSpiralCellCount } from "./discovery-grid";
+import { estimateSweepTotal, STEP_KM_INITIAL } from "./discovery-grid";
 
-const GAP_QUEUE_BATCH = 24;
+const GAP_QUEUE_BATCH = 12;
 
-/** Start or resume the worldwide gap-fill pass. */
+/** Start or resume the adaptive Germany→world sweep. */
 export async function startScrape(env: Env): Promise<{
   paused: boolean;
   pass_id: number;
@@ -33,28 +33,35 @@ export async function startScrape(env: Env): Promise<{
   }
 
   let passId = state.pass_id || 0;
-  let cellCount = worldGapSpiralCellCount();
+  let cellCount = estimateSweepTotal(STEP_KM_INITIAL);
   let resumed = false;
   let capImported = 0;
   let frontier = 0;
 
-  if (!passId || state.pass_mode !== "world_gap") {
+  // Fresh adaptive pass when: no pass, wrong mode, or pre-adaptive fixed-grid state (sweep_step_km == 0).
+  const needsFreshPass =
+    !passId || state.pass_mode !== "world_gap" || !(state.sweep_step_km > 0);
+
+  if (needsFreshPass) {
     const started = await startWorldGapPass(db);
     passId = started.passId;
     capImported = started.capImported;
     frontier = started.frontier;
     await emit(
       db,
-      `World gap-fill started — pass #${passId}, ${cellCount} grid slots, ${frontier} frontier, ${capImported} cap-hit imported`,
+      `Adaptive world sweep started — pass #${passId}, origin Germany, step ${STEP_KM_INITIAL}km` +
+        (capImported ? `, ${capImported} prior cap-hits imported` : ""),
       "info",
-      { pass_id: passId, gap_total: cellCount, frontier, cap_imported: capImported },
+      { pass_id: passId, gap_total: cellCount, cap_imported: capImported, adaptive: true },
     );
   } else {
     resumed = true;
     await setContinuousPaused(db, false);
-    await emit(db, `World gap-fill resumed — pass #${passId}`, "info", {
+    await emit(db, `Adaptive world sweep resumed — pass #${passId}`, "info", {
       pass_id: passId,
       gap_progress: state.gap_grid_index ?? 0,
+      sweep_r_km: state.sweep_r_km,
+      sweep_step_km: state.sweep_step_km,
     });
   }
 
@@ -105,6 +112,6 @@ export async function seedFilterJob(db: D1Database, env: Env): Promise<string | 
   const lng = baseLng + Math.cos(angle) * ring * 0.06;
 
   const id = `filter:${lat.toFixed(4)}:${lng.toFixed(4)}:${Date.now()}`;
-  await enqueueJob(db, "filter_cell", { lat, lng, mode: "new_only" }, id);
+  await enqueueJob(db, "filter_cell", { lat, lng, mode: "new_only", role: "spiral" }, id);
   return id;
 }

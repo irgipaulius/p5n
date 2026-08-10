@@ -23,27 +23,31 @@ const NEIGHBOR_OFFSETS: [number, number][] = [
   [-1, -1],
 ];
 
-/** Bbox prefilter for merge-radius (~12 km ≈ 0.11°). */
+/** Bbox prefilter for merge-radius. */
 function queryBbox(lat: number, lng: number): { minLat: number; maxLat: number; minLng: number; maxLng: number } {
   const d = MERGE_RADIUS_KM / 111 + 0.02;
   const dLng = MERGE_RADIUS_KM / (111 * Math.cos((lat * Math.PI) / 180)) + 0.02;
   return { minLat: lat - d, maxLat: lat + d, minLng: lng - dLng, maxLng: lng + dLng };
 }
 
+/**
+ * Skip a probe if we already have trustworthy coverage nearby:
+ * - uncapped + grid_sampled → full disc covered
+ * - capped + subdivided → densify jobs already queued/done
+ */
 export async function shouldSkipQuery(db: D1Database, lat: number, lng: number): Promise<boolean> {
   const box = queryBbox(lat, lng);
   const res = await db
     .prepare(
-      `SELECT lat, lng, cap_hit, subdivided FROM discovery_queries
+      `SELECT lat, lng, cap_hit, subdivided, grid_sampled FROM discovery_queries
        WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
     )
     .bind(box.minLat, box.maxLat, box.minLng, box.maxLng)
-    .all<{ lat: number; lng: number; cap_hit: number; subdivided: number }>();
+    .all<{ lat: number; lng: number; cap_hit: number; subdivided: number; grid_sampled: number }>();
 
   for (const row of res.results ?? []) {
     if (haversineKm(lat, lng, row.lat, row.lng) > MERGE_RADIUS_KM) continue;
-    // Only trust non-cap queries that used MCP-style multi-point grid sampling.
-    if (row.cap_hit === 0 && (row as { grid_sampled?: number }).grid_sampled === 1) return true;
+    if (row.cap_hit === 0 && row.grid_sampled === 1) return true;
     if (row.cap_hit === 1 && row.subdivided === 1) return true;
   }
   return false;
@@ -204,14 +208,19 @@ export async function seedFrontierDiscoveryCells(db: D1Database, passId: number,
   return points.length;
 }
 
-/** MCP-style sample points — always grid for cells ≥ ~15 km wide (see park4night-mcp _generate_grid). */
+/** Sample points for a walk step — ring fill when the step is wide. */
 export function resolveSamplePoints(
   lat: number,
   lng: number,
-  opts: { halfDeg?: number } = {},
+  opts: { halfDeg?: number; stepKm?: number } = {},
 ): SamplePoint[] {
+  if (opts.stepKm != null && opts.stepKm > 0) {
+    const radiusKm = Math.min(CELL_RADIUS_KM, opts.stepKm * 0.9);
+    if (radiusKm < 12) return [{ lat, lng }];
+    return samplePointsForCell(lat, lng, radiusKm);
+  }
   const halfDeg = opts.halfDeg ?? 0.5;
   const radiusKm = Math.min(CELL_RADIUS_KM, halfDeg * 111);
-  if (radiusKm < 15) return [{ lat, lng }];
+  if (radiusKm < 12) return [{ lat, lng }];
   return samplePointsForCell(lat, lng, radiusKm);
 }

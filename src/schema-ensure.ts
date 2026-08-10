@@ -80,4 +80,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await trySql(db, `ALTER TABLE crawler_state ADD COLUMN last_scrape_lat REAL`);
   await trySql(db, `ALTER TABLE crawler_state ADD COLUMN last_scrape_lng REAL`);
   await trySql(db, `ALTER TABLE crawler_state ADD COLUMN last_scrape_at TEXT`);
+  await trySql(db, `ALTER TABLE crawler_state ADD COLUMN sweep_r_km REAL NOT NULL DEFAULT 0`);
+  await trySql(db, `ALTER TABLE crawler_state ADD COLUMN sweep_theta REAL NOT NULL DEFAULT 0`);
+  await trySql(db, `ALTER TABLE crawler_state ADD COLUMN sweep_step_km REAL NOT NULL DEFAULT 0`);
 }

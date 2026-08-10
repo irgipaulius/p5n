@@ -49,6 +49,12 @@ export interface CrawlerState {
   crawl_lease_owner: string | null;
   crawl_lease_until: number | null;
   gap_grid_index: number;
+  /** Adaptive spiral radius from Germany (km). */
+  sweep_r_km: number;
+  /** Adaptive spiral angle (radians). */
+  sweep_theta: number;
+  /** Current walk step (km) — shrinks on 100-hits, grows when sparse. */
+  sweep_step_km: number;
   last_scrape_lat: number | null;
   last_scrape_lng: number | null;
   last_scrape_at: string | null;

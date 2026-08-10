@@ -3,15 +3,19 @@ import { labelForCode } from "../shared/place-types";
 import { compactEnrich, compactPin, type CompactEnrich, type CompactPin } from "../shared/pin-compact";
 import { readDb, writeDb } from "./db-session";
 import {
-  importCapHitFromPass,
   queryStats,
-  seedFrontierDiscoveryCells,
   shouldSkipQuery,
 } from "./coverage";
 import {
-  GAP_HALF_DEG,
-  worldGapSpiralCellAt,
-  worldGapSpiralCellCount,
+  SPIRAL_FRONTIER,
+  SWEEP_R_MAX_KM,
+  STEP_KM_INITIAL,
+  advanceSweep,
+  estimateSweepTotal,
+  halfDegForStepKm,
+  initialSweepState,
+  samplePointsForCell,
+  type SweepState,
 } from "./discovery-grid";
 import { geohashPrefixes } from "./geohash";
 import type {
@@ -59,10 +63,53 @@ export async function getState(db: D1Database): Promise<CrawlerState> {
   return {
     ...row,
     gap_grid_index: row.gap_grid_index ?? 0,
+    sweep_r_km: row.sweep_r_km ?? 0,
+    sweep_theta: row.sweep_theta ?? 0,
+    sweep_step_km: row.sweep_step_km ?? 0,
     last_scrape_lat: row.last_scrape_lat ?? null,
     last_scrape_lng: row.last_scrape_lng ?? null,
     last_scrape_at: row.last_scrape_at ?? null,
   };
+}
+
+export function readSweepState(state: CrawlerState): SweepState {
+  const step = state.sweep_step_km > 0 ? state.sweep_step_km : STEP_KM_INITIAL;
+  return {
+    rKm: state.sweep_r_km ?? 0,
+    theta: state.sweep_theta ?? 0,
+    stepKm: step,
+  };
+}
+
+export async function writeSweepState(
+  db: D1Database,
+  sweep: SweepState,
+  opts: { bumpIndex?: boolean } = {},
+): Promise<void> {
+  if (opts.bumpIndex) {
+    await db
+      .prepare(
+        `UPDATE crawler_state SET sweep_r_km = ?, sweep_theta = ?, sweep_step_km = ?,
+         gap_grid_index = gap_grid_index + 1, updated_at = ? WHERE id = 1`,
+      )
+      .bind(sweep.rKm, sweep.theta, sweep.stepKm, nowIso())
+      .run();
+    return;
+  }
+  await db
+    .prepare(
+      `UPDATE crawler_state SET sweep_r_km = ?, sweep_theta = ?, sweep_step_km = ?, updated_at = ? WHERE id = 1`,
+    )
+    .bind(sweep.rKm, sweep.theta, sweep.stepKm, nowIso())
+    .run();
+}
+
+/** Update only the adaptive step (after a filter result). */
+export async function updateSweepStepKm(db: D1Database, stepKm: number): Promise<void> {
+  await db
+    .prepare(`UPDATE crawler_state SET sweep_step_km = ?, updated_at = ? WHERE id = 1`)
+    .bind(stepKm, nowIso())
+    .run();
 }
 
 export async function updateScrapePosition(db: D1Database, lat: number, lng: number): Promise<void> {
@@ -690,7 +737,7 @@ export async function crawlWorkRemaining(db: D1Database): Promise<boolean> {
   if (!passId || !state.pass_mode || state.continuous_paused) return false;
 
   if (state.pass_mode === "world_gap") {
-    if ((state.gap_grid_index ?? 0) < worldGapSpiralCellCount()) return true;
+    if ((state.sweep_r_km ?? 0) < SWEEP_R_MAX_KM) return true;
   }
 
   const pendingCells = await db
@@ -732,6 +779,8 @@ export async function getStats(db: D1Database, opts: { lite?: boolean } = {}) {
     queries_new_pins: 0,
     gap_progress: 0,
     gap_total: 0,
+    sweep_r_km: 0,
+    sweep_step_km: 0,
   }));
 
   let reviewCount = 0;
@@ -1136,7 +1185,7 @@ export async function startPass(
   return { passId, cells: cells.length };
 }
 
-/** Start worldwide gap-fill pass (lazy grid cursor + frontier seed). */
+/** Start adaptive Germany→world sweep (append-only new pins). */
 export async function startWorldGapPass(db: D1Database): Promise<{
   passId: number;
   capImported: number;
@@ -1146,21 +1195,28 @@ export async function startWorldGapPass(db: D1Database): Promise<{
   const oldPassId = state.pass_id || 0;
   const passId = oldPassId + 1;
   const t = nowIso();
+  const sweep = initialSweepState();
 
   await db
     .prepare(
       `UPDATE crawler_state SET pass_id = ?, pass_mode = 'world_gap', continuous_paused = 0,
-       gap_grid_index = 0, max_places = ?, updated_at = ? WHERE id = 1`,
+       gap_grid_index = 0, sweep_r_km = ?, sweep_theta = ?, sweep_step_km = ?,
+       max_places = ?, updated_at = ? WHERE id = 1`,
     )
-    .bind(passId, 50_000_000, t)
+    .bind(passId, sweep.rKm, sweep.theta, sweep.stepKm, 50_000_000, t)
     .run();
 
-  let capImported = 0;
-  if (oldPassId > 0) {
-    capImported = await importCapHitFromPass(db, oldPassId, passId);
-  }
-  const frontier = await seedFrontierDiscoveryCells(db, passId);
-  return { passId, capImported, frontier };
+  // Drop stale discovery jobs from the previous fixed-grid / pass so the adaptive walker owns the queue.
+  await db
+    .prepare(
+      `UPDATE jobs SET status = 'done', updated_at = ?
+       WHERE kind = 'filter_cell' AND status IN ('pending', 'running', 'error')`,
+    )
+    .bind(t)
+    .run();
+
+  // Prior discovery_queries remain for shouldSkipQuery; the adaptive walker densifies live on cap-hits.
+  return { passId, capImported: 0, frontier: 0 };
 }
 
 export async function markCellSkipped(db: D1Database, passId: number, cellId: string): Promise<void> {
@@ -1173,6 +1229,10 @@ export async function markCellSkipped(db: D1Database, passId: number, cellId: st
     .run();
 }
 
+/**
+ * Queue adaptive spiral walk jobs + any pending densify cells.
+ * Spiral frontier stays small so step size can react to 100-hits; subdivisions parallelize.
+ */
 export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise<number> {
   const state = await getState(db);
   if (state.continuous_paused || state.pass_mode !== "world_gap") return 0;
@@ -1182,43 +1242,102 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
   const pendingJobs = await db
     .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND kind = 'filter_cell'`)
     .first<{ n: number }>();
-  if ((pendingJobs?.n ?? 0) >= limit) return 0;
+  const pendingTotal = pendingJobs?.n ?? 0;
+  if (pendingTotal >= limit) return 0;
 
-  let need = limit - (pendingJobs?.n ?? 0);
+  let queued = 0;
+  const room = limit - pendingTotal;
+
+  // 1) Pending densify / imported cap cells (parallel OK).
+  const densifyRoom = Math.max(0, room - SPIRAL_FRONTIER);
+  if (densifyRoom > 0) {
+    const cells = await db
+      .prepare(
+        `SELECT id, lat, lng FROM discovery_cells
+         WHERE pass_id = ? AND status = 'pending'
+         ORDER BY id ASC LIMIT ?`,
+      )
+      .bind(passId, densifyRoom)
+      .all<{ id: string; lat: number; lng: number }>();
+
+    const densifyJobs = (cells.results ?? []).map((c) => {
+      const stepKm = state.sweep_step_km > 0 ? state.sweep_step_km : STEP_KM_INITIAL;
+      const half = halfDegForStepKm(stepKm, c.lat);
+      const points =
+        stepKm >= 12 ? samplePointsForCell(c.lat, c.lng, Math.min(40, stepKm * 0.9)) : [{ lat: c.lat, lng: c.lng }];
+      return {
+        id: `filter:${passId}:${c.id}`,
+        payload: {
+          lat: c.lat,
+          lng: c.lng,
+          cell_id: c.id,
+          pass_id: passId,
+          mode: "new_only",
+          role: c.id.startsWith("sub:") || c.id.startsWith("cap:") ? "subdivide" : "cell",
+          half_deg: half,
+          step_km: stepKm,
+          points,
+        },
+      };
+    });
+    if (densifyJobs.length > 0) {
+      queued += await enqueueFilterCellJobs(db, densifyJobs);
+    }
+  }
+
+  // 2) Adaptive spiral walker — few jobs so step reacts to density.
+  const spiralPending = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM jobs
+       WHERE status IN ('pending', 'running') AND kind = 'filter_cell'
+         AND payload_json LIKE '%"role":"spiral"%'`,
+    )
+    .first<{ n: number }>();
+  let spiralNeed = Math.max(0, SPIRAL_FRONTIER - (spiralPending?.n ?? 0));
+  spiralNeed = Math.min(spiralNeed, Math.max(0, limit - pendingTotal - queued));
+
   const jobs: { id: string; payload: Record<string, unknown> }[] = [];
+  let sweep = readSweepState(await getState(db));
 
-  // World-gap: spiral outward from Germany; skip cells already grid-sampled.
-  let cursor = state.gap_grid_index ?? 0;
-  while (need > 0) {
-    const cell = worldGapSpiralCellAt(cursor);
-    if (!cell) break;
-    cursor += 1;
-    await updateScrapePosition(db, cell.lat, cell.lng);
+  while (spiralNeed > 0) {
+    const advanced = advanceSweep(sweep);
+    if (!advanced) break;
+    sweep = advanced.state;
+    const { lat, lng } = advanced.point;
 
-    if (await shouldSkipQuery(db, cell.lat, cell.lng)) {
+    await updateScrapePosition(db, lat, lng);
+
+    if (await shouldSkipQuery(db, lat, lng)) {
+      await writeSweepState(db, sweep, { bumpIndex: true });
       continue;
     }
 
+    const stepKm = sweep.stepKm;
+    const half = halfDegForStepKm(stepKm, lat);
+    const points =
+      stepKm >= 12 ? samplePointsForCell(lat, lng, Math.min(40, stepKm * 0.9)) : [{ lat, lng }];
+    const cellId = `spiral:${lat.toFixed(4)}:${lng.toFixed(4)}`;
+
     jobs.push({
-      id: `filter:${passId}:world:${cell.id}`,
+      id: `filter:${passId}:${cellId}`,
       payload: {
-        lat: cell.lat,
-        lng: cell.lng,
-        cell_id: `world:${cell.id}`,
+        lat,
+        lng,
+        cell_id: cellId,
         pass_id: passId,
         mode: "new_only",
-        half_deg: GAP_HALF_DEG,
-        points: [{ lat: cell.lat, lng: cell.lng }],
+        role: "spiral",
+        half_deg: half,
+        step_km: stepKm,
+        points,
       },
     });
-    need -= 1;
+
+    await writeSweepState(db, sweep, { bumpIndex: true });
+    spiralNeed -= 1;
   }
 
-  if (cursor !== (state.gap_grid_index ?? 0)) {
-    await db.prepare("UPDATE crawler_state SET gap_grid_index = ?, updated_at = ? WHERE id = 1").bind(cursor, nowIso()).run();
-  }
-
-  if (jobs.length === 0) return 0;
+  if (jobs.length === 0) return queued;
 
   for (const job of jobs) {
     await db
@@ -1230,7 +1349,8 @@ export async function queueGapDiscoveryJobs(db: D1Database, limit = 50): Promise
       .run();
   }
 
-  return enqueueFilterCellJobs(db, jobs);
+  queued += await enqueueFilterCellJobs(db, jobs);
+  return queued;
 }
 
 export async function queueNextDiscoveryCells(db: D1Database, limit = 50): Promise<number> {
@@ -1314,6 +1434,8 @@ export async function passProgress(db: D1Database) {
       queries_new_pins: 0,
       gap_progress: 0,
       gap_total: 0,
+      sweep_r_km: 0,
+      sweep_step_km: 0,
     };
   }
   const rows = await db
@@ -1324,7 +1446,7 @@ export async function passProgress(db: D1Database) {
   for (const r of rows.results ?? []) counts[r.status] = r.n;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const q = await queryStats(db, passId);
-  const gapTotal = state.pass_mode === "world_gap" ? worldGapSpiralCellCount() : 0;
+  const gapTotal = state.pass_mode === "world_gap" ? estimateSweepTotal(state.sweep_step_km || STEP_KM_INITIAL) : 0;
   return {
     pass_id: passId,
     mode: state.pass_mode || "",
@@ -1338,6 +1460,8 @@ export async function passProgress(db: D1Database) {
     queries_new_pins: q.queries_new_pins,
     gap_progress: state.gap_grid_index ?? 0,
     gap_total: gapTotal,
+    sweep_r_km: state.sweep_r_km ?? 0,
+    sweep_step_km: state.sweep_step_km ?? 0,
   };
 }
 
@@ -1351,7 +1475,7 @@ export async function maybeCompletePass(db: D1Database): Promise<boolean> {
     .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending','running')`)
     .first<{ n: number }>();
   if (prog.pending === 0 && (pendingJobs?.n ?? 0) === 0) {
-    if (state.pass_mode === "world_gap" && (state.gap_grid_index ?? 0) < worldGapSpiralCellCount()) {
+    if (state.pass_mode === "world_gap" && (state.sweep_r_km ?? 0) < SWEEP_R_MAX_KM) {
       return false;
     }
     await db
