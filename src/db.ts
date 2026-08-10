@@ -755,7 +755,32 @@ export async function reviewsFetched(db: D1Database, placeId: string): Promise<b
   return !!row?.reviews_fetched;
 }
 
+export async function clearStaleTileBake(db: D1Database, staleMs = 2 * 60 * 1000): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT bake_status, bake_started_at FROM tile_manifest WHERE id = 1")
+    .first<{ bake_status: string; bake_started_at: string | null }>();
+
+  if (row?.bake_status !== "running") return false;
+
+  const started = row.bake_started_at ? Date.parse(row.bake_started_at) : 0;
+  const age = started > 0 ? Date.now() - started : staleMs + 1;
+  if (age < staleMs) return false;
+
+  await db
+    .prepare(
+      `UPDATE tile_manifest
+       SET bake_status = 'error',
+           bake_error = 'bake timed out (worker limit) — will retry automatically',
+           bake_phase = NULL
+       WHERE id = 1 AND bake_status = 'running'`,
+    )
+    .run();
+  await emit(db, "tile bake: cleared stale running state", "error");
+  return true;
+}
+
 export async function getStats(db: D1Database, opts: { lite?: boolean } = {}) {
+  await clearStaleTileBake(db);
   const state = await getState(db);
   const jobs = await db
     .prepare("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")

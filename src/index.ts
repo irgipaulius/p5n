@@ -36,15 +36,20 @@ import {
 } from "./geo-api";
 import { buildEuropeGrid } from "./placeTypes";
 import { ensureScraping } from "./scrape";
-import { getTileBakeStatus, listTileChunks, readTileBlob, runTileBake, startTileBake } from "./tile-bake";
+import { getTileBakeStatus, listTileChunks, maybeAutoBake, readTileBlob, runTileBake, startTileBake } from "./tile-bake";
 import { ensureSchema } from "./schema-ensure";
 import type { CommentApi, Env } from "./types";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     await ensureSchema(writeDb(env));
-    // Always-on crawler: resume from D1 on any worker wake (non-blocking).
-    ctx.waitUntil(ensureScraping(env, ctx).catch(() => undefined));
+    // Always-on crawler + auto tile bake from D1 (non-blocking).
+    ctx.waitUntil(
+      (async () => {
+        await ensureScraping(env, ctx);
+        await maybeAutoBake(env, ctx);
+      })().catch(() => undefined),
+    );
 
     const url = new URL(request.url);
     const { pathname } = url;
@@ -272,6 +277,7 @@ export default {
     const db = writeDb(env);
     await ensureSchema(db);
     await ensureScraping(env, ctx);
+    await maybeAutoBake(env, ctx);
   },
 } satisfies ExportedHandler<Env>;
 

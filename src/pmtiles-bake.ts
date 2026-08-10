@@ -79,7 +79,7 @@ async function writeGridHeatmapTiles(
       const [px, py] = tilePoint(row.lng, row.lat, z, x, y);
       bucket.features.push({
         type: 1,
-        geometry: [[px, py]],
+        geometry: [[px, py]] as unknown as number[][][],
         tags: { point_count: row.count, count: row.count },
         id: bucket.features.length,
       });
