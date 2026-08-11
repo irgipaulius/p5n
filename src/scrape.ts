@@ -1,6 +1,5 @@
 import type { Env } from "./types";
 import {
-  crawlWorkRemaining,
   emit,
   enqueueJob,
   ensurePinGrid,
@@ -12,7 +11,6 @@ import {
   writeDb,
 } from "./db";
 import { estimateSweepTotal, STEP_KM_INITIAL, SWEEP_R_MAX_KM } from "./discovery-grid";
-import { kickCrawlChain } from "./crawl";
 
 const GAP_QUEUE_BATCH = 12;
 
@@ -26,13 +24,12 @@ export type EnsureResult = {
 };
 
 /**
- * Always-on scrape: resume the adaptive world sweep from D1 crawler_state.
- * Ignores pause flags (storage handbrake still stops writes). Safe to call from cron / boot.
+ * Arm / resume the world sweep from D1 state. Does NOT self-invoke the Worker.
+ * Cron runs one crawl burst separately — continuous SELF.fetch chaining burned the daily limit.
  */
-export async function ensureScraping(env: Env, ctx?: ExecutionContext): Promise<EnsureResult> {
+export async function ensureScraping(env: Env, _ctx?: ExecutionContext): Promise<EnsureResult> {
   const db = writeDb(env);
   await reclaimStaleLeases(db);
-  // Heal map fallback if a failed bake wiped pin_grid.
   await ensurePinGrid(db).catch(() => 0);
 
   let state = await getState(db);
@@ -47,7 +44,6 @@ export async function ensureScraping(env: Env, ctx?: ExecutionContext): Promise<
     };
   }
 
-  // Pause is obsolete — clear any leftover flags so cron keeps moving.
   if (state.paused || state.continuous_paused) {
     await db
       .prepare(
@@ -66,7 +62,6 @@ export async function ensureScraping(env: Env, ctx?: ExecutionContext): Promise<
     state.pass_mode === "world_gap" && (state.sweep_r_km ?? 0) >= SWEEP_R_MAX_KM;
 
   if (!passId || state.pass_mode !== "world_gap" || sweepDone) {
-    // No active sweep (or finished a full-world lap) → new pass. Cursor lives in D1.
     const started = await startWorldGapPass(db);
     passId = started.passId;
     await emit(
@@ -83,21 +78,15 @@ export async function ensureScraping(env: Env, ctx?: ExecutionContext): Promise<
 
   await queueNextDiscoveryCells(db, GAP_QUEUE_BATCH);
 
-  let kicked = false;
-  if (ctx && (await crawlWorkRemaining(db))) {
-    kickCrawlChain(env, ctx);
-    kicked = true;
-  }
-
-  return { ok: true, pass_id: passId, cells: cellCount, resumed, kicked };
+  return { ok: true, pass_id: passId, cells: cellCount, resumed, kicked: false };
 }
 
-/** @deprecated use ensureScraping — kept for old /api/scrape/start callers */
+/** @deprecated use ensureScraping */
 export async function startScrape(env: Env, ctx?: ExecutionContext): Promise<EnsureResult> {
   return ensureScraping(env, ctx);
 }
 
-/** @deprecated pause is disabled — scraper is always on */
+/** @deprecated pause is disabled */
 export async function pauseScrape(_env: Env): Promise<{ paused: boolean }> {
   return { paused: false };
 }
@@ -107,7 +96,7 @@ export async function resumeScrape(env: Env, ctx?: ExecutionContext): Promise<En
   return ensureScraping(env, ctx);
 }
 
-/** @deprecated spiral seed when no pass — ensureScraping covers this */
+/** @deprecated */
 export async function seedFilterJob(db: D1Database, env: Env): Promise<string | null> {
   const state = await getState(db);
   if (state.storage_handbrake) return null;

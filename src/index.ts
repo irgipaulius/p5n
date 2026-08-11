@@ -1,4 +1,4 @@
-import { handleCrawlChainRequest, runCrawlBurst, runCrawlLoop } from "./crawl";
+import { runCrawlBurst, runCrawlLoop } from "./crawl";
 import {
   bumpMaxPlaces,
   commentsUrl,
@@ -42,15 +42,29 @@ import type { CommentApi, Env } from "./types";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    await ensureSchema(writeDb(env));
-    // Always-on crawler from D1 (non-blocking). Auto-bake is cron-only — never from fetch.
-    ctx.waitUntil(ensureScraping(env, ctx).catch(() => undefined));
-
     const url = new URL(request.url);
     const { pathname } = url;
 
+    // Fast path: never touch D1 / scraper for static assets or PMTiles (map traffic).
+    if (
+      pathname.startsWith("/assets/") ||
+      pathname.startsWith("/tiles/") ||
+      pathname === "/sw.js" ||
+      pathname === "/manifest.webmanifest" ||
+      pathname === "/icon.svg" ||
+      pathname === "/favicon.ico"
+    ) {
+      if (pathname.startsWith("/tiles/")) {
+        return serveTile(request, env, pathname.slice("/tiles/".length));
+      }
+      if (env.ASSETS) return env.ASSETS.fetch(request);
+      return json({ error: "not found" }, 404);
+    }
+
+    await ensureSchema(writeDb(env));
+    // Do NOT ensureScraping / kickCrawlChain here — that + SELF chain burned the daily Worker quota.
+
     try {
-      // Static app assets (built dashboard at app/dist root)
       if (env.ASSETS && (pathname.startsWith("/assets/") || pathname === "/sw.js" || pathname === "/manifest.webmanifest")) {
         return env.ASSETS.fetch(request);
       }
@@ -159,10 +173,6 @@ export default {
         return json(row, 200, { "cache-control": "public, max-age=60" });
       }
 
-      if (request.method === "GET" && pathname.startsWith("/tiles/")) {
-        return serveTile(request, env, pathname.slice("/tiles/".length));
-      }
-
       if (request.method === "GET" && pathname === "/api/events") {
         return json(await recentEvents(readDb(env), Number(url.searchParams.get("limit") || 50)));
       }
@@ -176,7 +186,6 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/scrape/pause") {
-        // Pause disabled — scraper is always on from D1 cursor.
         await ensureScraping(env, ctx);
         return json({ ok: true, paused: false, always_on: true });
       }
@@ -258,7 +267,8 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/internal/crawl-chain") {
-        return handleCrawlChainRequest(request, env, ctx);
+        // Disabled: continuous SELF.fetch chaining burned the daily Worker request quota.
+        return json({ ok: false, disabled: true, reason: "crawl chain disabled — cron-only scraping" }, 410);
       }
 
       return json({ error: "not found" }, 404);
@@ -268,10 +278,12 @@ export default {
     }
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     const db = writeDb(env);
     await ensureSchema(db);
-    await ensureScraping(env, ctx);
+    await ensureScraping(env);
+    // One burst per minute only — no SELF.fetch chain (that ate the daily request quota).
+    await runCrawlBurst(env, _ctx, { quiet: true });
   },
 } satisfies ExportedHandler<Env>;
 

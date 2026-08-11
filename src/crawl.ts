@@ -365,39 +365,26 @@ export async function runCrawlLoop(
 
 const CRAWL_BURST_MS = 22_000;
 
-function chainRequest(env: Env, ctx: ExecutionContext): void {
-  const secret = env.CRAWL_CHAIN_SECRET;
-  if (!secret) return;
-  const req = new Request("https://crawl.internal/api/internal/crawl-chain", {
-    method: "POST",
-    headers: { "X-Crawl-Chain": secret },
-  });
-  const p = env.SELF
-    ? env.SELF.fetch(req)
-    : fetch(`${(env.TILES_PUBLIC_URL || "https://park5night.hyperreader.eu").replace(/\/$/, "")}/api/internal/crawl-chain`, {
-        method: "POST",
-        headers: { "X-Crawl-Chain": secret },
-      });
-  ctx.waitUntil(p.catch(() => undefined));
-  void p.catch(() => undefined);
+/**
+ * Self-chain DISABLED.
+ * Continuous SELF.fetch(/api/internal/crawl-chain) + ensureScraping-on-every-request
+ * amplified into millions of Worker invocations and hit the daily request cap.
+ * Scrape progress is cron-only: one burst per minute.
+ */
+function chainRequest(_env: Env, _ctx: ExecutionContext): void {
+  /* no-op — do not self-invoke */
 }
 
 export async function scheduleCrawlChain(
-  env: Env,
-  ctx: ExecutionContext,
-  result: { stopped: string },
+  _env: Env,
+  _ctx: ExecutionContext,
+  _result: { stopped: string },
 ): Promise<void> {
-  if (result.stopped === "handbrake" || result.stopped === "empty") return;
-
-  const db = writeDb(env);
-  if (result.stopped === "no_lease") await reclaimCrawlLease(db);
-  if (!(await crawlWorkRemaining(db))) return;
-
-  chainRequest(env, ctx);
+  /* no-op */
 }
 
-export function kickCrawlChain(env: Env, ctx: ExecutionContext): void {
-  chainRequest(env, ctx);
+export function kickCrawlChain(_env: Env, _ctx: ExecutionContext): void {
+  /* no-op */
 }
 
 export async function runCrawlBurst(
