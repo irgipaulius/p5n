@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   TILES?: R2Bucket;
+  /** Emergency D1 SQL dumps (gzip). */
+  EXPORTS?: R2Bucket;
   ASSETS?: Fetcher;
   MAX_PLACES: string;
   REQUEST_DELAY_MS: string;
@@ -10,6 +12,8 @@ export interface Env {
   USE_D1_SESSIONS?: string;
   /** Shared secret for worker self-chain bursts (keeps crawl running past 30s free-tier limit). */
   CRAWL_CHAIN_SECRET?: string;
+  /** Query/header token for GET /api/export/db (full DB dump). */
+  EXPORT_DOWNLOAD_TOKEN?: string;
   /** Service binding for reliable self-invocation (optional). */
   SELF?: Fetcher;
 }

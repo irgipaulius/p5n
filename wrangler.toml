@@ -10,6 +10,8 @@ DEFAULT_LAT = "41.688908"
 DEFAULT_LNG = "19.641004"
 TILES_PUBLIC_URL = "https://park5night.hyperreader.eu"
 CRAWL_CHAIN_SECRET = "p5n-chain-7f3a9c2e1b8d4f6a"
+# Token for GET /api/export/db?token=… (full D1 SQL dump from R2)
+EXPORT_DOWNLOAD_TOKEN = "ee93aabded7e2eaa6ee833392ad83bfb66f9607aa440a16d"
 
 [[services]]
 binding = "SELF"
@@ -28,6 +30,11 @@ migrations_dir = "migrations"
 binding = "TILES"
 bucket_name = "p5n-tiles"
 preview_bucket_name = "p5n-tiles-preview"
+
+# Full D1 SQL dumps for emergency download (public r2.dev + Worker /api/export/db).
+[[r2_buckets]]
+binding = "EXPORTS"
+bucket_name = "p5n-exports"
 
 [assets]
 directory = "./app/dist"

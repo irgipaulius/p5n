@@ -1,3 +1,4 @@
+import { handleDbExportDownload } from "./db-export";
 import { runCrawlBurst, runCrawlLoop } from "./crawl";
 import {
   bumpMaxPlaces,
@@ -59,6 +60,14 @@ export default {
       }
       if (env.ASSETS) return env.ASSETS.fetch(request);
       return json({ error: "not found" }, 404);
+    }
+
+    // DB dump download — R2 only, no D1. Works once Worker quota recovers.
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      (pathname === "/api/export/db" || pathname === "/api/export/db.sql.gz")
+    ) {
+      return handleDbExportDownload(request, env);
     }
 
     await ensureSchema(writeDb(env));
