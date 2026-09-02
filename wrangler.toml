@@ -13,25 +13,21 @@ CRAWL_CHAIN_SECRET = "p5n-chain-7f3a9c2e1b8d4f6a"
 # Token for GET /api/export/db?token=… (full D1 SQL dump from R2)
 EXPORT_DOWNLOAD_TOKEN = "ee93aabded7e2eaa6ee833392ad83bfb66f9607aa440a16d"
 
-[[services]]
-binding = "SELF"
-service = "p5n"
+# ARCHIVE: D1 unbound on purpose — project cancelled, stop monthly row-read burn.
+# Database p5n (5aa08f10-82e4-4ab3-9615-009b5c6540d7) still exists but Worker never queries it.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "p5n"
+# database_id = "5aa08f10-82e4-4ab3-9615-009b5c6540d7"
+# migrations_dir = "migrations"
 
-# Set USE_D1_SESSIONS=1 in Cloudflare dashboard for production read replicas.
-
-[[d1_databases]]
-binding = "DB"
-database_name = "p5n"
-database_id = "5aa08f10-82e4-4ab3-9615-009b5c6540d7"
-migrations_dir = "migrations"
-
-# PMTiles archive — dashboard Bake tiles uploads here (~5–15 MB world file).
+# PMTiles archive — browse-only from R2.
 [[r2_buckets]]
 binding = "TILES"
 bucket_name = "p5n-tiles"
 preview_bucket_name = "p5n-tiles-preview"
 
-# Full D1 SQL dumps for emergency download (public r2.dev + Worker /api/export/db).
+# Full D1 SQL dumps for emergency download.
 [[r2_buckets]]
 binding = "EXPORTS"
 bucket_name = "p5n-exports"
@@ -41,11 +37,10 @@ directory = "./app/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
-# Cron keeps scraping overnight when dashboard is closed (~2 req/s max to p4n).
-[triggers]
-crons = ["*/1 * * * *"]
+# Cron disabled — was scraping + D1 every minute.
+# [triggers]
+# crons = ["*/1 * * * *"]
 
-# Custom domain (zone must be on Cloudflare)
 [[routes]]
 pattern = "park5night.hyperreader.eu/*"
 zone_name = "hyperreader.eu"

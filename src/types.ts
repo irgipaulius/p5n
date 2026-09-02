@@ -1,5 +1,6 @@
 export interface Env {
-  DB: D1Database;
+  /** Unbound in archive mode — do not query. */
+  DB?: D1Database;
   TILES?: R2Bucket;
   /** Emergency D1 SQL dumps (gzip). */
   EXPORTS?: R2Bucket;
