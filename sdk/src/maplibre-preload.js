@@ -357,6 +357,28 @@ export class MaplibrePreload {
     return { lng: this._interpolateLinear(a.lng, b.lng, t), lat: this._interpolateLinear(a.lat, b.lat, t) };
   }
 
+  /** Prefetch vector tiles for the viewport across a zoom range (used while zooming in). */
+  prefetchViewport({ center, minZoom, maxZoom, sourceIds = null }) {
+    const tileRequests = {};
+    const lo = Math.max(0, Math.floor(minZoom));
+    const hi = Math.ceil(maxZoom);
+    const bearing = this.map.getBearing();
+    const pitch = this.map.getPitch();
+    const lng = center.lng != null ? center.lng : center[0];
+    const lat = center.lat != null ? center.lat : center[1];
+    const c = { lng, lat };
+
+    for (let z = lo; z <= hi; z++) {
+      const perSource = this._getVisibleTilesPerSource({ center: c, zoom: z, bearing, pitch });
+      for (const [sourceId, tiles] of Object.entries(perSource)) {
+        if (sourceIds && !sourceIds.includes(sourceId)) continue;
+        if (!tileRequests[sourceId]) tileRequests[sourceId] = new Set();
+        tiles.forEach((t) => tileRequests[sourceId].add(t));
+      }
+    }
+    return this._preloadTilesInternal(tileRequests);
+  }
+
   _uuid() {
     const lut = [];
     const d0 = (Math.random() * 0xffffffff) | 0;

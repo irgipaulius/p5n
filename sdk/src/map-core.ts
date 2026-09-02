@@ -3,7 +3,7 @@ import { Protocol } from "pmtiles";
 import { PIN_CLUSTER_SOURCE_OPTS } from "./layers/pins";
 import type { P5nConfig } from "./types";
 import { MaplibrePreload } from "./maplibre-preload.js";
-import { GRID_MAX_ZOOM } from "./pins/zoom-policy";
+import { PMTILES_ARCHIVE_MAX_ZOOM } from "./pins/zoom-policy";
 
 let protocolRegistered = false;
 
@@ -43,6 +43,7 @@ export async function fetchTileManifest(apiBase: string): Promise<{
   version: number;
   url: string | null;
   place_count: number;
+  max_zoom?: number;
   grid_cells?: number;
   tile_count?: number;
 }> {
@@ -62,9 +63,10 @@ export function createMap(container: HTMLElement, config: P5nConfig): maplibregl
     antialias: false,
     fadeDuration: 0,
     maxTileCacheSize: 256,
-    maxTileCacheZoomLevels: 6,
+    maxTileCacheZoomLevels: 8,
   });
-  installMapPreload(map);
+  (map.getContainer() as HTMLElement & { _p5nMap?: maplibregl.Map })._p5nMap = map;
+  (map as maplibregl.Map & { _p5nPreload?: MaplibrePreload })._p5nPreload = installMapPreload(map);
   return map;
 }
 
@@ -77,14 +79,15 @@ export function addPinsVectorSource(
   map: maplibregl.Map,
   sourceId: string,
   pmtilesUrl: string,
+  archiveMaxZoom = PMTILES_ARCHIVE_MAX_ZOOM,
 ): void {
   if (map.getSource(sourceId)) return;
-  // Explicit tile template — MapLibre 5 sometimes skips tile fetches when only `url` is set.
+  // maxzoom must match PMTiles native max — MapLibre overzooms above that.
   map.addSource(sourceId, {
     type: "vector",
     tiles: [`${pmtilesUrl}/{z}/{x}/{y}`],
     minzoom: 0,
-    maxzoom: GRID_MAX_ZOOM,
+    maxzoom: archiveMaxZoom,
   });
 }
 

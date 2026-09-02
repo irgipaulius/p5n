@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/** Upload baked tiles to R2 and print D1 manifest update command. */
+/** Upload baked tiles + manifest to R2. */
 import { execSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +20,4 @@ execSync(`npx wrangler r2 object put p5n-tiles/manifest.json --file=${join(outDi
   stdio: "inherit",
 });
 
-console.log("\nUpdate D1 tile_manifest:");
-console.log(
-  `npx wrangler d1 execute p5n --remote --command "UPDATE tile_manifest SET version=${manifest.version}, built_at='${manifest.built_at}', place_count=${manifest.place_count}, r2_key='${manifest.file}', bytes=${manifest.bytes} WHERE id=1"`,
-);
+console.log(`\nPublished ${manifest.file} (${manifest.place_count} places) to p5n-tiles`);

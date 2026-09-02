@@ -22,7 +22,9 @@ function normalizePhotos(raw: PhotoInput[] | undefined): PlacePhoto[] {
 }
 
 export interface PlaceDetail {
-  place_id: string;
+  place_id?: string;
+  disabled?: boolean;
+  message?: string;
   name?: string | null;
   type?: string;
   type_label?: string;
@@ -147,7 +149,18 @@ function carouselHtml(photos: PlacePhoto[]): string {
   </div>`;
 }
 
-/** Animated skeleton shown while place detail loads. */
+export function renderPlaceDisabled(message: string): string {
+  const text = escapeHtml(message);
+  return `<div class="detail-grab" aria-hidden="true"></div>
+  <header class="detail-head">
+    <h2>Place details</h2>
+    <button class="btn-icon" id="btn-close-detail" type="button">✕</button>
+  </header>
+  <div class="detail-body">
+    <p class="detail-desc muted">${text}</p>
+  </div>`;
+}
+
 export function renderPlaceDetailSkeleton(): string {
   return `<div class="detail-grab" aria-hidden="true"></div>
   <div class="detail-skeleton">

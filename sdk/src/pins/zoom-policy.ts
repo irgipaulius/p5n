@@ -1,7 +1,25 @@
 import type maplibregl from "maplibre-gl";
-import { GRID_MAX_ZOOM, PIN_FETCH_MIN_ZOOM } from "../../../shared/pin-zoom-tiers";
+import {
+  GRID_MAX_ZOOM,
+  PIN_FETCH_MIN_ZOOM,
+  PMTILES_ARCHIVE_MAX_ZOOM,
+  PMTILES_CACHE_MIN_ZOOM,
+  PMTILES_DELTA_MIN_ZOOM,
+  PMTILES_HEATMAP_END_ZOOM,
+  PMTILES_PINS_START_ZOOM,
+  PMTILES_PREFETCH_MIN_ZOOM,
+} from "../../../shared/pin-zoom-tiers";
 
-export { GRID_MAX_ZOOM, PIN_FETCH_MIN_ZOOM };
+export {
+  GRID_MAX_ZOOM,
+  PIN_FETCH_MIN_ZOOM,
+  PMTILES_ARCHIVE_MAX_ZOOM,
+  PMTILES_CACHE_MIN_ZOOM,
+  PMTILES_DELTA_MIN_ZOOM,
+  PMTILES_HEATMAP_END_ZOOM,
+  PMTILES_PINS_START_ZOOM,
+  PMTILES_PREFETCH_MIN_ZOOM,
+};
 
 export function mapZoom(map: maplibregl.Map): number {
   return map.getZoom();

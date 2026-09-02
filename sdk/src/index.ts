@@ -28,6 +28,7 @@ import {
 import { PinSessionCache } from "./pins/pin-cache";
 import { GridPinLoader } from "./pins/grid-loader";
 import { registerPinIcons } from "./icons/pin-icons";
+import { installPmtilesZoomPrefetch } from "./pmtiles-prefetch";
 import {
   addDeltaGeoJsonSource,
   addPinsVectorSource,
@@ -36,6 +37,7 @@ import {
   pinsPmtilesUrl,
   registerPmtilesProtocol,
 } from "./map-core";
+import { PMTILES_ARCHIVE_MAX_ZOOM, PMTILES_CACHE_MIN_ZOOM, PMTILES_DELTA_MIN_ZOOM } from "./pins/zoom-policy";
 import { downloadPinsPmtiles, getOfflineTilesUrl, hasOfflineTiles, loadOfflineManifest, saveOfflineManifest, clearOfflineTiles } from "./offline/opfs";
 import { streamSearch } from "./search/streaming-search";
 import { setMapTheme, watchTheme } from "./theme/theme";
@@ -91,28 +93,92 @@ export class P5nMap {
   private useBakedTiles = false;
   private deltaFeatureCount = -1;
   private manifestReady = false;
-  private deltaClustered: boolean | null = null;
+  private deltaClustered = false;
+  private pmtilesPrefetchCleanup: (() => void) | null = null;
+  private pmtilesArchiveMaxZoom = PMTILES_ARCHIVE_MAX_ZOOM;
+  private pmtilesSyncing = false;
+  private pmtilesMoveHooked = false;
 
   private pmtilesActive(): boolean {
     return this.useBakedTiles && pinsPmtilesUrl(this.config) != null;
+  }
+
+  /** Fetch pins for z10+ from Worker (MVT features max out at z9 in tiles). */
+  private async fetchDeltaPins(): Promise<PinFeature[]> {
+    const bbox = expandedBbox(this.map);
+    const q = new URLSearchParams({
+      west: String(bbox.west),
+      south: String(bbox.south),
+      east: String(bbox.east),
+      north: String(bbox.north),
+      limit: String(MAX_PINS_IN_VIEW),
+    });
+    const resp = await fetch(`${this.config.apiBase}/api/tiles/viewport-pins?${q}`);
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as { pins?: PinFeature[] };
+    return data.pins ?? [];
+  }
+
+  private async syncPmtilesToDelta(): Promise<void> {
+    if (!this.pmtilesActive() || this.filterMode || this.pmtilesSyncing) return;
+
+    this.ensureDeltaOverlay();
+
+    const viewZoom = this.map.getZoom();
+    if (viewZoom < PMTILES_DELTA_MIN_ZOOM) {
+      this.setDeltaPins([]);
+      this.applyVisibilityState();
+      return;
+    }
+
+    this.pmtilesSyncing = true;
+    try {
+      this.setDeltaPins(await this.fetchDeltaPins());
+      this.applyVisibilityState();
+    } finally {
+      this.pmtilesSyncing = false;
+    }
   }
 
   private async attachSources(): Promise<void> {
     await registerPinIcons(this.map);
     const url = pinsPmtilesUrl(this.config);
     if (url) {
-      if (!this.map.getSource(this.pinsSourceId)) {
-        addPinsVectorSource(this.map, this.pinsSourceId, url);
+      const existing = this.map.getSource(this.pinsSourceId) as { maxzoom?: number } | undefined;
+      if (existing && existing.maxzoom !== this.pmtilesArchiveMaxZoom) {
+        for (const id of vectorPinLayerIds(this.pinsSourceId)) {
+          if (this.map.getLayer(id)) this.map.removeLayer(id);
+        }
+        this.map.removeSource(this.pinsSourceId);
+        this.pmtilesPrefetchCleanup?.();
+        this.pmtilesPrefetchCleanup = null;
       }
-      addPinLayers(this.map, this.pinsSourceId, { heatmapOnly: true });
+      if (!this.map.getSource(this.pinsSourceId)) {
+        addPinsVectorSource(this.map, this.pinsSourceId, url, this.pmtilesArchiveMaxZoom);
+      }
+      addPinLayers(this.map, this.pinsSourceId, { heatmapOnly: false });
+      if (!this.pmtilesPrefetchCleanup) {
+        this.pmtilesPrefetchCleanup = installPmtilesZoomPrefetch(
+          this.map,
+          this.pinsSourceId,
+          this.pmtilesArchiveMaxZoom,
+        );
+      }
     }
-    this.ensureDeltaOverlay();
+    addDeltaGeoJsonSource(this.map, this.deltaSourceId, false);
+    addBboxPinLayers(this.map, this.deltaSourceId);
+    this.deltaClustered = false;
+    this.ensureFilteredLayer();
+    this.raiseBboxLayers();
     if (!this.pmtilesActive()) {
       this.ensureGridLayer();
     }
     setSelectedPinFeature(this.map, this.selectedPin);
     setScrapePinFeature(this.map, this.scrapePosition);
     this.applyVisibilityState();
+    if (!this.pmtilesMoveHooked) {
+      this.onMoveEndLoadPins();
+    }
     this.layerAttach = () => {
       void this.attachSources();
     };
@@ -120,24 +186,26 @@ export class P5nMap {
 
   /** PMTiles heatmap when zoomed out; compact bbox pins when zoomed in. Never client-cluster. */
   private ensureDeltaOverlay(): void {
-    if (!this.map.isStyleLoaded()) {
-      this.map.once("load", () => this.ensureDeltaOverlay());
+    const setup = (): void => {
+      const wantCluster = false;
+      if (this.map.getSource(this.deltaSourceId) && this.deltaClustered && !wantCluster) {
+        removeGeoJsonPinLayers(this.map, this.deltaSourceId);
+        this.map.removeSource(this.deltaSourceId);
+        this.deltaFeatureCount = -1;
+      }
+
+      addDeltaGeoJsonSource(this.map, this.deltaSourceId, wantCluster);
+      addBboxPinLayers(this.map, this.deltaSourceId);
+      this.deltaClustered = wantCluster;
+      this.ensureFilteredLayer();
+      this.raiseBboxLayers();
+    };
+
+    if (this.map.isStyleLoaded() || this.map.loaded()) {
+      setup();
       return;
     }
-
-    // Clustering bubbles are a fallback regress — always use plain bbox pins.
-    const wantCluster = false;
-    if (this.map.getSource(this.deltaSourceId) && this.deltaClustered !== wantCluster) {
-      removeGeoJsonPinLayers(this.map, this.deltaSourceId);
-      this.map.removeSource(this.deltaSourceId);
-      this.deltaFeatureCount = -1;
-    }
-
-    addDeltaGeoJsonSource(this.map, this.deltaSourceId, wantCluster);
-    addBboxPinLayers(this.map, this.deltaSourceId);
-    this.deltaClustered = wantCluster;
-    this.ensureFilteredLayer();
-    this.raiseBboxLayers();
+    this.map.once("load", setup);
   }
 
   /** Wait until pin sources/layers are on the map. */
@@ -189,9 +257,9 @@ export class P5nMap {
       (usePmtiles ? zoomedIn : this.deltaFeatures.length > 0 || !useGrid);
 
     if (usePmtiles) {
-      setLayerVisibility(this.map, [`${this.pinsSourceId}-heatmap`], !this.filterMode && !zoomedIn);
-      setLayerVisibility(this.map, vectorPinLayerIds(this.pinsSourceId).slice(1), false);
-      setLayerVisibility(this.map, bboxPinLayerIds(this.deltaSourceId), !this.filterMode);
+      const useDelta = !this.filterMode && this.map.getZoom() >= PMTILES_DELTA_MIN_ZOOM;
+      setLayerVisibility(this.map, vectorPinLayerIds(this.pinsSourceId), !this.filterMode && !useDelta);
+      setLayerVisibility(this.map, bboxPinLayerIds(this.deltaSourceId), useDelta);
     } else {
       setLayerVisibility(this.map, vectorPinLayerIds(this.pinsSourceId), !this.filterMode);
       setLayerVisibility(this.map, bboxPinLayerIds(this.deltaSourceId), showDelta);
@@ -220,9 +288,13 @@ export class P5nMap {
   }
 
   async loadViewportPins(): Promise<number> {
-    if (this.pmtilesActive() && shouldUseGrid(this.map)) {
-      this.setDeltaPins([]);
-      this.applyVisibilityState();
+    if (this.pmtilesActive()) {
+      if (this.map.getZoom() >= PMTILES_CACHE_MIN_ZOOM) {
+        await this.syncPmtilesToDelta();
+      } else {
+        this.setDeltaPins([]);
+        this.applyVisibilityState();
+      }
       return 0;
     }
 
@@ -252,7 +324,7 @@ export class P5nMap {
   }
 
   private scheduleEnrichForViewport(): void {
-    if (this.filterMode || shouldUseGrid(this.map)) return;
+    if (this.filterMode || shouldUseGrid(this.map) || this.pmtilesActive()) return;
     const ids = this.deltaFeatures
       .slice(0, 500)
       .map((f) => String(f.properties?.id ?? f.id ?? ""))
@@ -290,7 +362,22 @@ export class P5nMap {
   }
 
   onMoveEndLoadPins(): void {
+    if (this.pmtilesMoveHooked) return;
+    this.pmtilesMoveHooked = true;
     let moveTimer: ReturnType<typeof setTimeout> | null = null;
+    let pmtilesSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+    this.map.on("zoom", () => {
+      if (this.pmtilesSyncing) return;
+      if (this.pmtilesActive() && this.map.getZoom() >= PMTILES_CACHE_MIN_ZOOM) {
+        if (pmtilesSyncTimer) return;
+        pmtilesSyncTimer = setTimeout(() => {
+          pmtilesSyncTimer = null;
+          void this.syncPmtilesToDelta();
+        }, 40);
+      }
+    });
+
     this.map.on("move", () => {
       if (this.pmtilesActive() || this.filterMode || !shouldUseGrid(this.map) || !this.gridAvailable) return;
       if (moveTimer) return;
@@ -301,7 +388,7 @@ export class P5nMap {
     });
 
     const reload = () => {
-      if (this.filterMode) return;
+      if (this.filterMode || this.pmtilesSyncing) return;
       void this.loadViewportPins();
     };
 
@@ -332,6 +419,7 @@ export class P5nMap {
         this.config.tilesUrl = manifest.url.startsWith("pmtiles://")
           ? manifest.url
           : `pmtiles://${manifest.url}`;
+        this.pmtilesArchiveMaxZoom = manifest.max_zoom ?? PMTILES_ARCHIVE_MAX_ZOOM;
         this.useBakedTiles = true;
         ok = true;
       }
@@ -353,6 +441,7 @@ export class P5nMap {
 
       if (manifest.url) {
         const url = manifest.url.startsWith("pmtiles://") ? manifest.url : `pmtiles://${manifest.url}`;
+        this.pmtilesArchiveMaxZoom = manifest.max_zoom ?? PMTILES_ARCHIVE_MAX_ZOOM;
         if (this.config.tilesUrl !== url || !this.map.getSource(this.pinsSourceId)) {
           this.config.tilesUrl = url;
           this.useBakedTiles = true;

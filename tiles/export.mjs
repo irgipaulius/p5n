@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /**
- * Export slim places from local D1 → GeoJSONSeq for tippecanoe.
- * Usage: node export.mjs [--db ../.wrangler/state/v3/d1/miniflare-D1DatabaseObject/...sqlite]
- *
- * Default: wrangler d1 execute export via subprocess.
+ * Export slim places from local SQLite → GeoJSONSeq for tippecanoe.
+ * Usage: node export.mjs [--db ../exports/p5n.sqlite]
  */
 import { execSync } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,20 +12,27 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 const outDir = join(__dir, "out");
 mkdirSync(outDir, { recursive: true });
 
+const dbArg = process.argv.find((a) => a.startsWith("--db="));
+const dbPath = dbArg ? dbArg.slice("--db=".length) : join(__dir, "..", "exports", "p5n.sqlite");
 const outFile = join(outDir, "pins.geojsonseq");
 
-console.log("Exporting places from D1…");
+if (!existsSync(dbPath)) {
+  console.error(`SQLite database not found: ${dbPath}`);
+  console.error("Import first: sqlite3 exports/p5n.sqlite < exports/p5n-full.sql");
+  process.exit(1);
+}
+
+console.log(`Exporting places from ${dbPath}…`);
 
 let rows;
 try {
   const raw = execSync(
-    `npx wrangler d1 execute p5n --local --command "SELECT place_id, lat, lng, type, rating FROM places WHERE lat IS NOT NULL" --json`,
-    { cwd: join(__dir, ".."), encoding: "utf8", maxBuffer: 50 * 1024 * 1024 },
+    `sqlite3 "${dbPath}" -json "SELECT place_id, lat, lng, type FROM places WHERE lat IS NOT NULL"`,
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
-  const parsed = JSON.parse(raw);
-  rows = parsed[0]?.results ?? [];
+  rows = JSON.parse(raw || "[]");
 } catch (err) {
-  console.error("D1 export failed — run migrations and crawl some places first.");
+  console.error("SQLite export failed.");
   console.error(err.message);
   process.exit(1);
 }
@@ -47,7 +52,6 @@ for (const row of rows) {
     properties: {
       id: String(row.place_id),
       t,
-      rating: row.rating ?? 0,
     },
   };
   ws.write(JSON.stringify(feature) + "\n");

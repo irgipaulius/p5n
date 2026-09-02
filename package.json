@@ -12,7 +12,8 @@
     "dev": "wrangler dev",
     "dev:app": "npm run dev -w @p5n/app",
     "dev:all": "concurrently \"npm run dev\" \"npm run dev:app\"",
-    "deploy": "npm run app:build && wrangler d1 migrations apply p5n --remote && wrangler deploy",
+    "deploy:wrangler": "npm run app:build && wrangler deploy",
+    "tiles:publish": "npm run publish -w @p5n/tiles",
     "app:build": "npm run build -w @p5n/app",
     "app:dev": "npm run dev -w @p5n/app",
     "tiles:export": "npm run export -w @p5n/tiles",
@@ -30,7 +31,10 @@
     "wrangler": "^4.28.0"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^2.0.5",
     "geojson-vt": "^4.0.3",
+    "pbf": "^4.0.1",
+    "pmtiles": "^4.3.0",
     "s2-pmtiles": "^1.1.2",
     "vt-pbf": "^3.1.3"
   }

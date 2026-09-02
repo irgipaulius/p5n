@@ -1,7 +1,7 @@
 import type maplibregl from "maplibre-gl";
 import { ALL_TYPE_INTS, colorForType } from "../colors";
 import { iconImageExpression } from "../icons/pin-icons";
-import { GRID_MAX_ZOOM } from "../pins/zoom-policy";
+import { GRID_MAX_ZOOM, PMTILES_HEATMAP_END_ZOOM, PMTILES_PINS_START_ZOOM } from "../pins/zoom-policy";
 
 const GRID_BBOX_MIN_ZOOM = GRID_MAX_ZOOM;
 
@@ -392,9 +392,25 @@ export function addPinLayers(
           }
         : {
             "heatmap-weight": POINT_COUNT,
-            "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.5, 6, 1.2, 10, 2],
-            "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 0, 18, 6, 28, 10, 42],
-            "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.9, 10, 0.35, 12, 0],
+            "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.5, 6, 1.2, 9, 1.8],
+            "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 0, 18, 6, 28, 9, 36],
+            "heatmap-opacity": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              0,
+              0.88,
+              6,
+              0.82,
+              PMTILES_PINS_START_ZOOM,
+              0.55,
+              8,
+              0.28,
+              9,
+              0.08,
+              PMTILES_HEATMAP_END_ZOOM,
+              0,
+            ],
             "heatmap-color": HEATMAP_COLOR,
           },
     });
@@ -407,13 +423,25 @@ export function addPinLayers(
       source: sourceId,
       "source-layer": sourceLayer,
       filter: NOT_CLUSTER,
-      minzoom: 9,
+      minzoom: 6,
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 7, 8, 9, 12, 11, 16, 14],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 4, 8, 7, 12, 11, 16, 14],
         "circle-color": typeColorMatch(),
-        "circle-stroke-width": 2.5,
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 6, 1.5, 10, 2.5],
         "circle-stroke-color": "#0f172a",
-        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0, 11, 0.95],
+        "circle-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          PMTILES_PINS_START_ZOOM,
+          0.12,
+          7.5,
+          0.45,
+          8.5,
+          0.78,
+          9.5,
+          0.95,
+        ],
       },
     });
   }
@@ -425,15 +453,15 @@ export function addPinLayers(
       source: sourceId,
       "source-layer": sourceLayer,
       filter: NOT_CLUSTER,
-      minzoom: 11,
+      minzoom: 7,
       layout: {
         "icon-image": iconImageExpression(),
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.95, 13, 1.15, 17, 1.45],
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 7, 0.7, 10, 1, 13, 1.15, 17, 1.45],
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
       },
       paint: {
-        "icon-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0, 12, 1],
+        "icon-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 0, 8.5, 0.35, 9.5, 0.85, 10.5, 1],
       },
     });
   }

@@ -4,7 +4,7 @@ import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { canShowInstallButton, promptInstall, watchInstallPrompt } from "./install-app";
-import { initPlaceDetailPanel, loadPlaceDetail, parsePlaceIdFromPath, renderPlaceDetail, renderPlaceDetailSkeleton } from "./place-detail";
+import { initPlaceDetailPanel, loadPlaceDetail, parsePlaceIdFromPath, renderPlaceDetail, renderPlaceDetailSkeleton, renderPlaceDisabled } from "./place-detail";
 
 const API_BASE = import.meta.env.DEV ? "" : "";
 
@@ -162,7 +162,6 @@ export function mountApp(root: HTMLElement): void {
           ? { skipGeolocation: true }
           : undefined,
     );
-    p5n.onMoveEndLoadPins();
     p5n.map.on("moveend", () => {
       scheduleViewportSearch(450);
     });
@@ -206,6 +205,11 @@ export function mountApp(root: HTMLElement): void {
 
     try {
       const data = await loadPlaceDetail(API_BASE, placeId, true);
+      if (data.disabled) {
+        detailEl.innerHTML = renderPlaceDisabled(data.message ?? "pins are disabled for now");
+        detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
+        return;
+      }
       const typeInt = typeToInt(String(data.type || "P"));
       if (data.lat != null && data.lng != null) {
         p5n.selectPin({ id: placeId, lat: data.lat, lng: data.lng, t: typeInt });
