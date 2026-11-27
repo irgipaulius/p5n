@@ -26,6 +26,7 @@ go run ./cmd/app serve -env .env
 |---|---|
 | `GET /api/places/{id}` | one place |
 | `GET /api/places?west&south&east&north&type&limit` | viewport |
+| `GET /api/tiles/viewport-pins?west&south&east&north&limit` | map pins `{id,lat,lng,t}` (the map Worker proxies this) |
 | `GET /api/stats` | count, cursor, policy |
 | `POST /api/scrape` | enable or retune without rewinding |
 | `POST /api/tiles/bake` | geojsonseq, tippecanoe, R2 manifest |

@@ -17,6 +17,7 @@ func (a *API) Register(m *http.ServeMux) {
 	m.HandleFunc("GET /api/places/{id}", a.place)
 	m.HandleFunc("GET /api/places", a.bbox)
 	m.HandleFunc("GET /api/stats", a.stats)
+	m.HandleFunc("GET /api/tiles/viewport-pins", a.viewportPins)
 	m.HandleFunc("GET /api/scrape", a.scrapeGet)
 	m.HandleFunc("POST /api/scrape", a.scrapePost)
 	m.HandleFunc("POST /api/tiles/bake", a.bake)
