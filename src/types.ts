@@ -10,6 +10,7 @@ export interface Env {
   DEFAULT_LAT: string;
   DEFAULT_LNG: string;
   TILES_PUBLIC_URL?: string;
+  COGS_API_URL?: string;
   USE_D1_SESSIONS?: string;
   /** Shared secret for worker self-chain bursts (keeps crawl running past 30s free-tier limit). */
   CRAWL_CHAIN_SECRET?: string;

@@ -9,6 +9,8 @@ REQUEST_DELAY_MS = "200"
 DEFAULT_LAT = "41.688908"
 DEFAULT_LNG = "19.641004"
 TILES_PUBLIC_URL = "https://park5night.hyperreader.eu"
+# Zoomed-in pins come from the CoGS p5n app (backend/).
+COGS_API_URL = "https://p5n-api.hyperreader.eu"
 # CRAWL_CHAIN_SECRET and EXPORT_DOWNLOAD_TOKEN are Worker secrets.
 # Set them with `wrangler secret put`. Never put them in this file.
 

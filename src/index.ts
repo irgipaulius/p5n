@@ -52,7 +52,7 @@ export default {
     }
 
     if (request.method === "GET" && pathname === "/api/tiles/viewport-pins") {
-      return serveViewportPins(request, env, url);
+      return (await cogsViewportPins(env, url)) ?? serveViewportPins(request, env, url);
     }
 
     if (request.method === "GET" && pathname === "/api/geo/ip") {
@@ -127,6 +127,23 @@ async function readManifest(env: Env): Promise<Record<string, unknown> | null> {
   }
 }
 
+/** Zoomed-in pins come from the CoGS backend's SQLite. Null when it is unreachable, so the map falls back to the baked tiles. */
+async function cogsViewportPins(env: Env, url: URL): Promise<Response | null> {
+  if (!env.COGS_API_URL) return null;
+  try {
+    const resp = await fetch(`${env.COGS_API_URL}/api/tiles/viewport-pins${url.search}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) return null;
+    return new Response(resp.body, {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60", "x-p5n-source": "cogs" },
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function serveViewportPins(_request: Request, env: Env, url: URL): Promise<Response> {
   const manifest = await readManifest(env);
   if (!manifest) return json({ error: "manifest missing" }, 503);
@@ -147,7 +164,7 @@ async function serveViewportPins(_request: Request, env: Env, url: URL): Promise
 
   try {
     const pins = await queryViewportPinsFromR2(env, key, nativeMaxZoom, { west, south, east, north }, maxPins);
-    return json({ pins }, 200, { "cache-control": "public, max-age=60" });
+    return json({ pins }, 200, { "cache-control": "public, max-age=60", "x-p5n-source": "r2" });
   } catch (err) {
     return json({ error: String(err instanceof Error ? err.message : err) }, 500);
   }
