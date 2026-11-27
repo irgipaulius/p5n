@@ -1,0 +1,10 @@
+name = "cogs-p5n"
+compatibility_date = "2024-06-01"
+workers_dev = false
+
+[[routes]]
+pattern = "p5n.hyperreader.eu"
+custom_domain = true
+
+[assets]
+directory = "./public"

@@ -9,9 +9,8 @@ REQUEST_DELAY_MS = "200"
 DEFAULT_LAT = "41.688908"
 DEFAULT_LNG = "19.641004"
 TILES_PUBLIC_URL = "https://park5night.hyperreader.eu"
-CRAWL_CHAIN_SECRET = "p5n-chain-7f3a9c2e1b8d4f6a"
-# Token for GET /api/export/db?token=… (full D1 SQL dump from R2)
-EXPORT_DOWNLOAD_TOKEN = "ee93aabded7e2eaa6ee833392ad83bfb66f9607aa440a16d"
+# CRAWL_CHAIN_SECRET and EXPORT_DOWNLOAD_TOKEN are Worker secrets.
+# Set them with `wrangler secret put`. Never put them in this file.
 
 # ARCHIVE: D1 unbound on purpose — project cancelled, stop monthly row-read burn.
 # Database p5n (5aa08f10-82e4-4ab3-9615-009b5c6540d7) still exists but Worker never queries it.

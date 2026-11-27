@@ -36,8 +36,6 @@ Bake needs `tippecanoe` on PATH and `COGS_R2_*` in `.env` (bucket `p5n-tiles`).
 
 Port **18790**. API: `p5n-api.hyperreader.eu`. `p5n.hyperreader.eu` is only a status page. Do not point this app at `park5night.hyperreader.eu`.
 
-`cogs.app.toml` is at the repository root. The Go API is `backend/`.
+`cogs.app.toml` is at the repository root (`deploy_mode = "pull"`, `root_directory = "backend"`). Workers Builds runs `npm run build` and `npx wrangler deploy` in `backend/`, which has its own `wrangler.toml` for worker `cogs-p5n` on `p5n.hyperreader.eu`. The map Worker at the repo root stays `park5night.hyperreader.eu`.
 
-```bash
-cogs launch p5n -y
-```
+A push to `main` starts the deploy. First install is still `cogs launch p5n -y` from the CoGS host.

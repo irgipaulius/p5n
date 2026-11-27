@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/irgipaulius/cogs/pkg/jobs"
 	"github.com/irgipaulius/p5n/backend/internal/spiral"
 	"github.com/irgipaulius/p5n/backend/internal/store"
 )
@@ -29,6 +30,7 @@ func (r *Runner) Start(ctx context.Context) {
 	if r.Interval <= 0 {
 		r.Interval = 2 * time.Second
 	}
+	jobs.Expect("scrape", 2*time.Minute)
 	go func() {
 		time.Sleep(3 * time.Second)
 		for {
@@ -38,6 +40,7 @@ func (r *Runner) Start(ctx context.Context) {
 			default:
 			}
 			wait, err := r.tick(ctx)
+			jobs.Report("scrape", err)
 			if err != nil {
 				log.Printf("scraper: %v", err)
 				wait = 30 * time.Second
