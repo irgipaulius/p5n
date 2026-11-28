@@ -91,6 +91,8 @@ export default {
       return json({ bake_status: "published" });
     }
     if (request.method === "GET" && pathname === "/api/stats") {
+      const live = await cogsStats(env);
+      if (live) return json(live, 200, { "cache-control": "public, max-age=30", "x-p5n-source": "cogs" });
       const manifest = await readManifest(env);
       return json({
         places: manifest?.place_count ?? 0,
@@ -122,6 +124,28 @@ async function readManifest(env: Env): Promise<Record<string, unknown> | null> {
   if (!obj) return null;
   try {
     return (await obj.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Pin count and scraper state from the CoGS backend, in the shape the stats bar reads. */
+async function cogsStats(env: Env): Promise<Record<string, unknown> | null> {
+  if (!env.COGS_API_URL) return null;
+  try {
+    const resp = await fetch(`${env.COGS_API_URL}/api/stats`, { signal: AbortSignal.timeout(5000) });
+    if (!resp.ok) return null;
+    const s = (await resp.json()) as { places?: number; policy?: { Enabled?: boolean; DelayMs?: number } };
+    const on = Boolean(s.policy?.Enabled);
+    return {
+      places: s.places ?? 0,
+      message: "Pins from the CoGS backend",
+      scrape: {
+        code: on ? "running" : "disabled",
+        label: on ? "Scraping (CoGS)" : "Scrape paused (CoGS)",
+        request_delay_ms: s.policy?.DelayMs,
+      },
+    };
   } catch {
     return null;
   }
