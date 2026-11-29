@@ -87,9 +87,6 @@ export default {
     if (request.method === "GET" && pathname === "/api/enrich") {
       return json({ e: [], n: 0 }, 200, { "cache-control": "public, max-age=3600" });
     }
-    if (request.method === "GET" && pathname === "/api/attributes") {
-      return json({ attributes: [] }, 200, { "cache-control": "public, max-age=3600" });
-    }
     if (request.method === "GET" && pathname === "/api/tiles/bake/status") {
       return json({ bake_status: "published" });
     }
