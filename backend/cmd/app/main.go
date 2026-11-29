@@ -166,17 +166,33 @@ func serve(ctx context.Context, envFile string) error {
 	reader := &store.Store{DB: pools.Reader}
 	httpAPI := &api.API{
 		Store: reader,
-		Bake: func() {
-			uploaded, err := bake.Export(context.Background(), pools.Reader, "data/tiles", r2c)
-			if err != nil {
-				log.Printf("bake: %v", err)
-				return
+		Bake: func() error {
+			if r2c == nil {
+				return fmt.Errorf("R2 credentials are not set (COGS_R2_ACCOUNT_ID, COGS_R2_ACCESS_KEY_ID, COGS_R2_SECRET_ACCESS_KEY)")
 			}
-			if uploaded {
-				if n, err := writer.Count(context.Background()); err == nil {
-					_ = writer.SaveBakeMark(context.Background(), n)
+			if !bake.Prog.Begin() {
+				return fmt.Errorf("bake already running")
+			}
+			go func() {
+				places, nbytes, err := bake.Export(context.Background(), pools.Reader, "data/tiles", r2c)
+				if err != nil {
+					bake.Prog.Fail(err)
+					log.Printf("bake: %v", err)
+					return
 				}
-			}
+				n, err := writer.Count(context.Background())
+				if err != nil {
+					bake.Prog.Fail(err)
+					return
+				}
+				if err := writer.SaveBakeMark(context.Background(), n); err != nil {
+					bake.Prog.Fail(err)
+					return
+				}
+				bake.Prog.Done(time.Now().UnixMilli(), places, nbytes)
+				log.Printf("bake: published %d places", places)
+			}()
+			return nil
 		},
 	}
 	publicDir := os.Getenv("COGS_PUBLIC_DIR")
@@ -235,7 +251,9 @@ func bakeEvery(ctx context.Context, st *store.Store, readDB *sql.DB, r2c *r2.Cli
 	jobs.Expect("bake", every)
 	run := func() {
 		if r2c == nil {
-			jobs.Report("bake", nil)
+			err := fmt.Errorf("R2 credentials are not set (COGS_R2_ACCOUNT_ID, COGS_R2_ACCESS_KEY_ID, COGS_R2_SECRET_ACCESS_KEY)")
+			bake.Prog.Fail(err)
+			jobs.Report("bake", err)
 			return
 		}
 		n, err := st.Count(ctx)
@@ -252,19 +270,24 @@ func bakeEvery(ctx context.Context, st *store.Store, readDB *sql.DB, r2c *r2.Cli
 			jobs.Report("bake", nil)
 			return
 		}
-		uploaded, err := bake.Export(ctx, readDB, "data/tiles", r2c)
+		if !bake.Prog.Begin() {
+			jobs.Report("bake", nil)
+			return
+		}
+		places, nbytes, err := bake.Export(ctx, readDB, "data/tiles", r2c)
 		if err != nil {
+			bake.Prog.Fail(err)
 			log.Printf("bake: %v", err)
 			jobs.Report("bake", err)
 			return
 		}
-		if uploaded {
-			if err := st.SaveBakeMark(ctx, n); err != nil {
-				jobs.Report("bake", err)
-				return
-			}
-			log.Printf("bake: published %d places", n)
+		if err := st.SaveBakeMark(ctx, n); err != nil {
+			bake.Prog.Fail(err)
+			jobs.Report("bake", err)
+			return
 		}
+		bake.Prog.Done(time.Now().UnixMilli(), places, nbytes)
+		log.Printf("bake: published %d places", places)
 		jobs.Report("bake", nil)
 	}
 	select {

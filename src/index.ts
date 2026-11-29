@@ -87,8 +87,11 @@ export default {
     if (request.method === "GET" && pathname === "/api/enrich") {
       return json({ e: [], n: 0 }, 200, { "cache-control": "public, max-age=3600" });
     }
+    if (request.method === "POST" && pathname === "/api/tiles/bake") {
+      return proxyAPI(request, "/api/tiles/bake");
+    }
     if (request.method === "GET" && pathname === "/api/tiles/bake/status") {
-      return json({ bake_status: "published" });
+      return proxyAPI(request, "/api/tiles/bake/status");
     }
     if (request.method === "GET" && pathname === "/api/stats") {
       const live = await cogsStats(env);
@@ -135,7 +138,11 @@ async function cogsStats(env: Env): Promise<Record<string, unknown> | null> {
   try {
     const resp = await fetch(`${env.COGS_API_URL}/api/stats`, { signal: AbortSignal.timeout(5000) });
     if (!resp.ok) return null;
-    const s = (await resp.json()) as { places?: number; policy?: { Enabled?: boolean; DelayMs?: number } };
+    const s = (await resp.json()) as {
+      places?: number;
+      policy?: { Enabled?: boolean; DelayMs?: number };
+      tile_manifest?: Record<string, unknown>;
+    };
     const on = Boolean(s.policy?.Enabled);
     return {
       places: s.places ?? 0,
@@ -145,6 +152,7 @@ async function cogsStats(env: Env): Promise<Record<string, unknown> | null> {
         label: on ? "Scraping (CoGS)" : "Scrape paused (CoGS)",
         request_delay_ms: s.policy?.DelayMs,
       },
+      tile_manifest: s.tile_manifest,
     };
   } catch {
     return null;
@@ -254,7 +262,7 @@ async function serveTileFromR2(request: Request, env: Env, key: string): Promise
 async function proxyAPI(request: Request, path: string): Promise<Response> {
   try {
     const upstream = await fetch(`${COGS_API}${path}`, {
-      method: "GET",
+      method: request.method,
       headers: { accept: request.headers.get("accept") ?? "*/*" },
     });
     const headers = new Headers();

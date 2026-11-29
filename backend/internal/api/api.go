@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/irgipaulius/p5n/backend/internal/bake"
 	"github.com/irgipaulius/p5n/backend/internal/landmask"
 	"github.com/irgipaulius/p5n/backend/internal/spiral"
 	"github.com/irgipaulius/p5n/backend/internal/store"
@@ -13,7 +14,7 @@ import (
 
 type API struct {
 	Store *store.Store
-	Bake  func()
+	Bake  func() error
 }
 
 func (a *API) Register(m *http.ServeMux) {
@@ -26,6 +27,7 @@ func (a *API) Register(m *http.ServeMux) {
 	m.HandleFunc("GET /api/scrape", a.scrapeGet)
 	m.HandleFunc("POST /api/scrape", a.scrapePost)
 	m.HandleFunc("POST /api/tiles/bake", a.bake)
+	m.HandleFunc("GET /api/tiles/bake/status", a.bakeStatus)
 }
 
 func (a *API) place(w http.ResponseWriter, r *http.Request) {
@@ -138,10 +140,11 @@ func (a *API) stats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	write(w, 200, map[string]any{
-		"places": n,
-		"cursor": cur,
-		"policy": pol,
-		"here":   here,
+		"places":        n,
+		"cursor":        cur,
+		"policy":        pol,
+		"here":          here,
+		"tile_manifest": bake.Prog.Manifest(),
 	})
 }
 
@@ -218,9 +221,18 @@ func (a *API) scrapePost(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"policy": pol, "cursor_unchanged": true})
 }
 
+func (a *API) bakeStatus(w http.ResponseWriter, r *http.Request) {
+	write(w, 200, bake.Prog.Manifest())
+}
+
 func (a *API) bake(w http.ResponseWriter, r *http.Request) {
-	if a.Bake != nil {
-		go a.Bake()
+	if a.Bake == nil {
+		write(w, 503, map[string]string{"error": "bake is not configured"})
+		return
+	}
+	if err := a.Bake(); err != nil {
+		write(w, 409, map[string]string{"error": err.Error()})
+		return
 	}
 	write(w, 202, map[string]string{"status": "started"})
 }
