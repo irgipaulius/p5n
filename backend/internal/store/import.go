@@ -6,8 +6,9 @@ import (
 	"fmt"
 )
 
-// ImportLegacy copies places (and the spiral cursor, if present) from an old p5n sqlite.
-// INSERT OR IGNORE so a second run does not duplicate or rewind work.
+// ImportLegacy copies places from an old p5n sqlite.
+// INSERT OR IGNORE so a second run does not duplicate rows.
+// The old Germany sweep cursor is not copied: this spiral starts at Murcia.
 func ImportLegacy(ctx context.Context, dst *sql.DB, path string) (int, error) {
 	if _, err := dst.ExecContext(ctx, `ATTACH DATABASE ? AS legacy`, path); err != nil {
 		return 0, fmt.Errorf("attach: %w", err)
@@ -26,24 +27,66 @@ func ImportLegacy(ctx context.Context, dst *sql.DB, path string) (int, error) {
 		return 0, fmt.Errorf("copy places: %w", err)
 	}
 	n, _ := res.RowsAffected()
-
-	// Resume the old spiral when those columns exist. Ignore if the legacy file is places-only.
-	_, _ = dst.ExecContext(ctx, `
-		UPDATE scrape_cursor SET
-		  r_km = (SELECT sweep_r_km FROM legacy.crawler_state WHERE id = 1),
-		  theta = (SELECT sweep_theta FROM legacy.crawler_state WHERE id = 1),
-		  step_km = CASE
-		    WHEN (SELECT sweep_step_km FROM legacy.crawler_state WHERE id = 1) > 0
-		    THEN (SELECT sweep_step_km FROM legacy.crawler_state WHERE id = 1)
-		    ELSE step_km END
-		WHERE EXISTS (
-		  SELECT 1 FROM pragma_table_info('crawler_state', 'legacy') WHERE name = 'sweep_r_km'
-		)`)
+	if err := copyLegacyDetails(ctx, dst); err != nil {
+		return int(n), err
+	}
 
 	_, err = dst.ExecContext(ctx, `
 		INSERT INTO meta (key, value) VALUES ('legacy_import', ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, path)
 	return int(n), err
+}
+
+func copyLegacyDetails(ctx context.Context, dst *sql.DB) error {
+	if legacyColumn(ctx, dst, "places", "attrs0") {
+		if _, err := dst.ExecContext(ctx, `
+			UPDATE places SET
+			  attrs0 = COALESCE((SELECT attrs0 FROM legacy.places lp WHERE lp.place_id = places.place_id), attrs0),
+			  attrs1 = COALESCE((SELECT attrs1 FROM legacy.places lp WHERE lp.place_id = places.place_id), attrs1)
+			WHERE EXISTS (SELECT 1 FROM legacy.places lp WHERE lp.place_id = places.place_id)`); err != nil {
+			return fmt.Errorf("copy attrs: %w", err)
+		}
+	}
+	if legacyColumn(ctx, dst, "places", "photo_count") {
+		if _, err := dst.ExecContext(ctx, `
+			UPDATE places SET photo_count = COALESCE((SELECT photo_count FROM legacy.places lp WHERE lp.place_id = places.place_id), photo_count)
+			WHERE EXISTS (SELECT 1 FROM legacy.places lp WHERE lp.place_id = places.place_id)`); err != nil {
+			return fmt.Errorf("copy photo_count: %w", err)
+		}
+	}
+	if legacyTable(ctx, dst, "place_details") {
+		if _, err := dst.ExecContext(ctx, `
+			INSERT INTO place_details (place_id, payload_json, updated_at)
+			SELECT place_id, payload_json, updated_at FROM legacy.place_details
+			WHERE place_id IN (SELECT place_id FROM places)
+			ON CONFLICT(place_id) DO UPDATE SET
+			  payload_json = excluded.payload_json,
+			  updated_at = excluded.updated_at`); err != nil {
+			return fmt.Errorf("copy details: %w", err)
+		}
+	}
+	if legacyTable(ctx, dst, "reviews") {
+		if _, err := dst.ExecContext(ctx, `
+			INSERT OR IGNORE INTO reviews (review_id, place_id, rating, author, created_at, comment, scraped_at)
+			SELECT review_id, place_id, rating, author, created_at, comment, scraped_at
+			FROM legacy.reviews
+			WHERE place_id IN (SELECT place_id FROM places)`); err != nil {
+			return fmt.Errorf("copy reviews: %w", err)
+		}
+	}
+	return nil
+}
+
+func legacyColumn(ctx context.Context, db *sql.DB, table, column string) bool {
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?, 'legacy') WHERE name = ?`, table, column).Scan(&n)
+	return err == nil && n > 0
+}
+
+func legacyTable(ctx context.Context, db *sql.DB, table string) bool {
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM legacy.sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n)
+	return err == nil && n > 0
 }
 
 func NeedsImport(ctx context.Context, db *sql.DB) (bool, error) {

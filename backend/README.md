@@ -2,7 +2,7 @@
 
 Host SQLite, rate-limited spiral scrape, and PMTiles bake. The website stays at `park5night.hyperreader.eu` (the existing map Worker and R2 tiles). This CoGS app is the API.
 
-Scraper is off until `POST /api/scrape {"enabled":true}`. Changing delay or step bounds does not reset the spiral cursor.
+Scraper is off until `POST /api/scrape {"enabled":true}`. It spirals out from Murcia on a great circle, skips open water, and skips a neighborhood that already has stored pins. Changing delay or step bounds does not reset the spiral cursor. A deploy applies migration `00002`, which moves the origin to Murcia and resets the radius once.
 
 ## Import the old database once
 
@@ -31,7 +31,9 @@ go run ./cmd/app serve -env .env
 | `POST /api/scrape` | enable or retune without rewinding |
 | `POST /api/tiles/bake` | geojsonseq, tippecanoe, R2 manifest |
 
-Bake needs `tippecanoe` on PATH and `COGS_R2_*` in `.env` (bucket `p5n-tiles`).
+The host bakes PMTiles and uploads them to R2 about six hours after the place count changes. That needs `tippecanoe` on PATH and `COGS_R2_*` in `.env` (bucket `p5n-tiles`). The map Worker only reads that file. `POST /api/tiles/bake` still starts one immediately.
+
+Place detail, search, and facility filters are served by this API. Re-run `import` once so photos, reviews, and facility bits are copied from the old sqlite. The first import only copied the pin locations.
 
 ## Deploy
 

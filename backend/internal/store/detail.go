@@ -1,0 +1,71 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+type Review struct {
+	Rating    *float64 `json:"rating"`
+	Author    string   `json:"author"`
+	CreatedAt string   `json:"created_at"`
+	Comment   string   `json:"comment"`
+}
+
+// FullPlace is one pin plus the stored detail JSON and recent reviews.
+type FullPlace struct {
+	Place
+	Attrs0     int
+	Attrs1     int
+	PhotoCount int
+	Payload    string
+	Comments   []Review
+}
+
+func (s *Store) GetFull(ctx context.Context, id string) (FullPlace, bool, error) {
+	var p FullPlace
+	var rating sql.NullFloat64
+	var name, city, country, payload sql.NullString
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT p.place_id, p.lat, p.lng, p.type, p.rating, p.review_count, p.name, p.city, p.country,
+		       p.attrs0, p.attrs1, p.photo_count, d.payload_json
+		FROM places p
+		LEFT JOIN place_details d ON d.place_id = p.place_id
+		WHERE p.place_id = ?`, id).Scan(
+		&p.ID, &p.Lat, &p.Lng, &p.Type, &rating, &p.Reviews, &name, &city, &country,
+		&p.Attrs0, &p.Attrs1, &p.PhotoCount, &payload,
+	)
+	if err == sql.ErrNoRows {
+		return FullPlace{}, false, nil
+	}
+	if err != nil {
+		return FullPlace{}, false, err
+	}
+	if rating.Valid {
+		p.Rating = &rating.Float64
+	}
+	p.Name, p.City, p.Country = name.String, city.String, country.String
+	p.Payload = payload.String
+
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT rating, author, created_at, comment
+		FROM reviews WHERE place_id = ? ORDER BY created_at DESC LIMIT 40`, id)
+	if err != nil {
+		return FullPlace{}, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rv Review
+		var rt sql.NullFloat64
+		var author, created sql.NullString
+		if err := rows.Scan(&rt, &author, &created, &rv.Comment); err != nil {
+			return FullPlace{}, false, err
+		}
+		if rt.Valid {
+			rv.Rating = &rt.Float64
+		}
+		rv.Author, rv.CreatedAt = author.String, created.String
+		p.Comments = append(p.Comments, rv)
+	}
+	return p, true, rows.Err()
+}

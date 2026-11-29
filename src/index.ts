@@ -6,10 +6,7 @@ import { handleDbExportDownload } from "./db-export";
 import { queryViewportPinsFromR2 } from "./tiles-viewport-pins";
 import type { Env } from "./types";
 
-const PINS_DISABLED = {
-  disabled: true,
-  message: "pins are disabled for now",
-};
+const COGS_API = "https://p5n-api.hyperreader.eu";
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -69,7 +66,13 @@ export default {
 
     const placeMatch = pathname.match(/^\/api\/places\/([^/]+)$/);
     if (request.method === "GET" && placeMatch) {
-      return json(PINS_DISABLED, 200, { "cache-control": "public, max-age=60" });
+      return proxyAPI(request, `/api/places/${encodeURIComponent(placeMatch[1])}${url.search}`);
+    }
+    if (request.method === "GET" && pathname === "/api/search") {
+      return proxyAPI(request, `/api/search${url.search}`);
+    }
+    if (request.method === "GET" && pathname === "/api/attributes") {
+      return proxyAPI(request, "/api/attributes");
     }
 
     if (request.method === "GET" && pathname === "/api/pins/bbox") {
@@ -249,6 +252,21 @@ async function serveTileFromR2(request: Request, env: Env, key: string): Promise
 
   headers.set("content-length", String(object.size));
   return new Response(object.body, { status: 200, headers });
+}
+
+async function proxyAPI(request: Request, path: string): Promise<Response> {
+  try {
+    const upstream = await fetch(`${COGS_API}${path}`, {
+      method: "GET",
+      headers: { accept: request.headers.get("accept") ?? "*/*" },
+    });
+    const headers = new Headers();
+    headers.set("content-type", upstream.headers.get("content-type") ?? "application/json; charset=utf-8");
+    headers.set("cache-control", "no-store");
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch (err) {
+    return json({ error: String(err instanceof Error ? err.message : err) }, 502);
+  }
 }
 
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {

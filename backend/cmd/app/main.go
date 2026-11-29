@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"log"
@@ -13,20 +14,21 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/irgipaulius/p5n/backend/internal/api"
-	"github.com/irgipaulius/p5n/backend/internal/bake"
-	"github.com/irgipaulius/p5n/backend/internal/db"
-	"github.com/irgipaulius/p5n/backend/internal/scraper"
-	"github.com/irgipaulius/p5n/backend/internal/store"
 	"github.com/irgipaulius/cogs/pkg/cockpit"
 	"github.com/irgipaulius/cogs/pkg/config"
 	"github.com/irgipaulius/cogs/pkg/cors"
+	"github.com/irgipaulius/cogs/pkg/jobs"
 	"github.com/irgipaulius/cogs/pkg/limiter"
 	"github.com/irgipaulius/cogs/pkg/observe"
 	"github.com/irgipaulius/cogs/pkg/r2"
 	"github.com/irgipaulius/cogs/pkg/server"
 	"github.com/irgipaulius/cogs/pkg/session"
 	"github.com/irgipaulius/cogs/pkg/sqliteopen"
+	"github.com/irgipaulius/p5n/backend/internal/api"
+	"github.com/irgipaulius/p5n/backend/internal/bake"
+	"github.com/irgipaulius/p5n/backend/internal/db"
+	"github.com/irgipaulius/p5n/backend/internal/scraper"
+	"github.com/irgipaulius/p5n/backend/internal/store"
 	_ "modernc.org/sqlite"
 )
 
@@ -161,11 +163,19 @@ func serve(ctx context.Context, envFile string) error {
 		}
 	}
 
+	reader := &store.Store{DB: pools.Reader}
 	httpAPI := &api.API{
-		Store: &store.Store{DB: pools.Reader},
+		Store: reader,
 		Bake: func() {
-			if err := bake.Export(context.Background(), pools.Reader, "data/tiles", r2c); err != nil {
+			uploaded, err := bake.Export(context.Background(), pools.Reader, "data/tiles", r2c)
+			if err != nil {
 				log.Printf("bake: %v", err)
+				return
+			}
+			if uploaded {
+				if n, err := writer.Count(context.Background()); err == nil {
+					_ = writer.SaveBakeMark(context.Background(), n)
+				}
 			}
 		},
 	}
@@ -197,6 +207,7 @@ func serve(ctx context.Context, envFile string) error {
 	scrapeCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	(&scraper.Runner{Store: writer}).Start(scrapeCtx)
+	go bakeEvery(scrapeCtx, writer, pools.Reader, r2c)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -215,4 +226,61 @@ func serve(ctx context.Context, envFile string) error {
 	shutdown, done := context.WithTimeout(context.Background(), 8*time.Second)
 	defer done()
 	return srv.Shutdown(shutdown)
+}
+
+// bakeEvery rebuilds the R2 PMTiles cache when the place count has changed.
+// The map Worker only reads that cache; it does not bake.
+func bakeEvery(ctx context.Context, st *store.Store, readDB *sql.DB, r2c *r2.Client) {
+	const every = 6 * time.Hour
+	jobs.Expect("bake", every)
+	run := func() {
+		if r2c == nil {
+			jobs.Report("bake", nil)
+			return
+		}
+		n, err := st.Count(ctx)
+		if err != nil {
+			jobs.Report("bake", err)
+			return
+		}
+		prev, _, ok, err := st.BakeMark(ctx)
+		if err != nil {
+			jobs.Report("bake", err)
+			return
+		}
+		if ok && prev == n {
+			jobs.Report("bake", nil)
+			return
+		}
+		uploaded, err := bake.Export(ctx, readDB, "data/tiles", r2c)
+		if err != nil {
+			log.Printf("bake: %v", err)
+			jobs.Report("bake", err)
+			return
+		}
+		if uploaded {
+			if err := st.SaveBakeMark(ctx, n); err != nil {
+				jobs.Report("bake", err)
+				return
+			}
+			log.Printf("bake: published %d places", n)
+		}
+		jobs.Report("bake", nil)
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(time.Minute):
+	}
+	run()
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			run()
+		}
+	}
 }

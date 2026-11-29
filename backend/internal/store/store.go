@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"math"
 	"strings"
 	"time"
 )
@@ -145,6 +147,36 @@ func (s *Store) SavePolicy(ctx context.Context, p Policy) error {
 		WHERE id = 1`,
 		en, p.DelayMs, p.StepMin, p.StepMax, p.MergeKm, p.Cap, p.OriginLat, p.OriginLng, p.RMax)
 	return err
+}
+
+// NearbyPlaces counts stored pins in a rough box of radiusKm. Used to skip
+// a park4night request when this neighborhood is already filled.
+func (s *Store) NearbyPlaces(ctx context.Context, lat, lng, radiusKm float64) (int, error) {
+	dLat := radiusKm / 111.0
+	cos := math.Cos(lat * math.Pi / 180)
+	if cos < 0.2 {
+		cos = 0.2
+	}
+	dLng := radiusKm / (111.0 * cos)
+	var n int
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM places
+		WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
+		lat-dLat, lat+dLat, lng-dLng, lng+dLng).Scan(&n)
+	return n, err
+}
+
+// LastProbe is the most recent park4night request, if any.
+func (s *Store) LastProbe(ctx context.Context) (lat, lng float64, at string, ok bool, err error) {
+	err = s.DB.QueryRowContext(ctx, `
+		SELECT lat, lng, queried_at FROM probes ORDER BY id DESC LIMIT 1`).Scan(&lat, &lng, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, "", false, nil
+	}
+	if err != nil {
+		return 0, 0, "", false, err
+	}
+	return lat, lng, at, true, nil
 }
 
 func (s *Store) DryNearby(ctx context.Context, lat, lng, radiusKm float64) (bool, error) {

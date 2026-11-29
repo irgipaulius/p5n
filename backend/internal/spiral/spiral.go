@@ -2,7 +2,18 @@ package spiral
 
 import "math"
 
-const EarthKmPerDegLat = 111.32
+const (
+	// EarthRadiusKm is the mean radius used for great-circle steps.
+	EarthRadiusKm = 6371.0
+	// RCapKm stops the spiral just short of the antipode (~20,015 km).
+	RCapKm = 20000
+	// CoveredPlaceMin is how many stored places inside the merge radius count
+	// as "already scraped", so the walker skips the HTTP call and lengthens the step.
+	CoveredPlaceMin = 20
+	// OceanStepKm is the ground spacing while crossing open water. Small enough
+	// not to step over an island, and there is no park4night request on those steps.
+	OceanStepKm = 50
+)
 
 type State struct {
 	RKm    float64
@@ -61,21 +72,60 @@ func MergeStep(prev, observed float64, saturated bool, stepMin, stepMax float64)
 	return Clamp(prev*0.35+observed*0.65, stepMin, stepMax)
 }
 
-// Advance one Archimedean step from Germany-style origin.
-// Returns the sample point and the cursor AFTER that point (same contract as the old TS walker).
+// RadiusLimit is the spiral cap, never past RCapKm.
+func RadiusLimit(pol Policy) float64 {
+	if pol.RMax <= 0 || pol.RMax > RCapKm {
+		return RCapKm
+	}
+	return pol.RMax
+}
+
+// Destination is the point `distanceKm` from origin along `bearingRad`
+// (0 = north, increasing toward east). Latitude stays inside [-90, 90].
+func Destination(origin Point, bearingRad, distanceKm float64) Point {
+	if distanceKm <= 0 {
+		return Point{Lat: round5(origin.Lat), Lng: wrapLng(origin.Lng)}
+	}
+	delta := distanceKm / EarthRadiusKm
+	lat1 := origin.Lat * math.Pi / 180
+	lng1 := origin.Lng * math.Pi / 180
+	sinLat2 := math.Sin(lat1)*math.Cos(delta) + math.Cos(lat1)*math.Sin(delta)*math.Cos(bearingRad)
+	sinLat2 = Clamp(sinLat2, -1, 1)
+	lat2 := math.Asin(sinLat2)
+	y := math.Sin(bearingRad) * math.Sin(delta) * math.Cos(lat1)
+	x := math.Cos(delta) - math.Sin(lat1)*sinLat2
+	lng2 := lng1 + math.Atan2(y, x)
+	return Point{Lat: round5(lat2 * 180 / math.Pi), Lng: round5(wrapLng(lng2 * 180 / math.Pi))}
+}
+
+// Position is the sample at the current cursor, without advancing it.
+func Position(state State, origin Point) Point {
+	if state.RKm <= 0 {
+		return Destination(origin, 0, 0)
+	}
+	return Destination(origin, state.Theta, state.RKm)
+}
+
+// Advance one Archimedean step on the globe.
+// The ring spacing uses the small-circle radius, so the ground step stays
+// about StepKm even as the spiral passes a pole.
 func Advance(state State, origin Point, pol Policy) (Point, State, bool) {
 	step := Clamp(state.StepKm, pol.StepMin, pol.StepMax)
-	if state.RKm <= 0 {
-		return origin, State{RKm: step, Theta: 0, StepKm: step}, true
+	if step <= 0 {
+		step = pol.StepMin
 	}
-	if state.RKm > pol.RMax {
+	if state.RKm <= 0 {
+		return Destination(origin, 0, 0), State{RKm: step, Theta: 0, StepKm: step}, true
+	}
+	if state.RKm > RadiusLimit(pol) {
 		return Point{}, state, false
 	}
-	north := state.RKm * math.Cos(state.Theta)
-	east := state.RKm * math.Sin(state.Theta)
-	point := offset(origin.Lat, origin.Lng, north, east)
-	arc := step / math.Max(state.RKm, step)
-	nextTheta := state.Theta + arc
+	point := Destination(origin, state.Theta, state.RKm)
+	ring := EarthRadiusKm * math.Sin(state.RKm/EarthRadiusKm)
+	if ring < step {
+		ring = step
+	}
+	nextTheta := state.Theta + step/ring
 	nextR := state.RKm
 	if nextTheta >= math.Pi*2 {
 		nextTheta -= math.Pi * 2
@@ -84,19 +134,16 @@ func Advance(state State, origin Point, pol Policy) (Point, State, bool) {
 	return point, State{RKm: nextR, Theta: nextTheta, StepKm: step}, true
 }
 
-func offset(lat, lng, northKm, eastKm float64) Point {
-	dLat := northKm / EarthKmPerDegLat
-	cos := math.Cos(lat * math.Pi / 180)
-	dLng := eastKm / (EarthKmPerDegLat * math.Max(0.2, cos))
-	outLng := lng + dLng
-	for outLng > 180 {
-		outLng -= 360
+func round5(v float64) float64 {
+	return math.Round(v*1e5) / 1e5
+}
+
+func wrapLng(lng float64) float64 {
+	for lng > 180 {
+		lng -= 360
 	}
-	for outLng < -180 {
-		outLng += 360
+	for lng < -180 {
+		lng += 360
 	}
-	return Point{
-		Lat: math.Round((lat+dLat)*1e5) / 1e5,
-		Lng: math.Round(outLng*1e5) / 1e5,
-	}
+	return lng
 }

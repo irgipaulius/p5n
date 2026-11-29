@@ -5,26 +5,63 @@
   <title>p5n</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <style>
-    body { font: 15px/1.45 system-ui, sans-serif; margin: 2rem; max-width: 42rem; }
+    body { font: 15px/1.45 system-ui, sans-serif; margin: 2rem; max-width: 42rem; background: #fff; color: #111; }
     code { background: #f2f2f2; padding: 0.1rem 0.3rem; }
+    .where { font-size: 1.15rem; margin: 0.4rem 0 0.2rem; }
+    .meta { color: #444; }
     pre { background: #111; color: #eee; padding: 1rem; overflow: auto; }
   </style>
 </head>
 <body>
   <h1>p5n</h1>
   <p>Backend status. The map is <a href="https://park5night.hyperreader.eu">park5night.hyperreader.eu</a>.</p>
+  <p class="where" id="where">loading…</p>
+  <p class="meta" id="meta"></p>
   <p>API: <code id="api"></code></p>
-  <pre id="out">loading…</pre>
+  <pre id="out"></pre>
   <script>
     const api = location.hostname === "p5n.hyperreader.eu"
       ? "https://p5n-api.hyperreader.eu"
       : "";
     document.getElementById("api").textContent = api || location.origin;
-    fetch(api + "/api/stats").then(r => r.json()).then(j => {
+
+    function hem(v, pos, neg) {
+      const n = Math.abs(Number(v) || 0);
+      return n.toFixed(2) + "°" + (v >= 0 ? pos : neg);
+    }
+
+    function render(j) {
+      const h = j.here || {};
+      const on = h.enabled ? "scraping" : "paused";
+      const place = (h.origin_name || "origin") + " spiral";
+      const where = h.lat == null
+        ? "No cursor yet."
+        : place + " · " + hem(h.lat, "N", "S") + " " + hem(h.lng, "E", "W");
+      document.getElementById("where").textContent = where;
+      const bits = [
+        on,
+        Math.round(h.r_km || 0) + " km out",
+        "bearing " + Math.round(h.bearing_deg || 0) + "°",
+        "step " + Math.round(h.step_km || 0) + " km",
+        "lap " + (h.lap || 1),
+        h.surface === "water" ? "open water, not querying" : "on land",
+      ];
+      if (typeof h.nearby_places === "number") bits.push(h.nearby_places + " stored nearby");
+      if (h.skipping) bits.push("skipping ahead");
+      const last = h.last_probe;
+      if (last) bits.push("last request " + hem(last.lat, "N", "S") + " " + hem(last.lng, "E", "W"));
+      bits.push((j.places || 0).toLocaleString() + " places");
+      document.getElementById("meta").textContent = bits.join(" · ");
       document.getElementById("out").textContent = JSON.stringify(j, null, 2);
-    }).catch(e => {
-      document.getElementById("out").textContent = String(e);
-    });
+    }
+
+    function load() {
+      fetch(api + "/api/stats").then(r => r.json()).then(render).catch(e => {
+        document.getElementById("where").textContent = String(e);
+      });
+    }
+    load();
+    setInterval(load, 2000);
   </script>
 </body>
 </html>

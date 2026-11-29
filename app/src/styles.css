@@ -167,6 +167,14 @@ html, body, #app {
   color: var(--accent);
 }
 
+.scrape-here {
+  display: block;
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--accent);
+}
+
 .bake-status {
   display: block;
   width: 100%;

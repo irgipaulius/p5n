@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/irgipaulius/cogs/pkg/jobs"
+	"github.com/irgipaulius/p5n/backend/internal/landmask"
 	"github.com/irgipaulius/p5n/backend/internal/spiral"
 	"github.com/irgipaulius/p5n/backend/internal/store"
 )
@@ -72,6 +73,20 @@ func (r *Runner) tick(ctx context.Context) (time.Duration, error) {
 		cur.Lap++
 		cur.RKm, cur.Theta = 0, 0
 		return time.Duration(pol.DelayMs) * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+	}
+	if !landmask.NearLand(point.Lat, point.Lng) {
+		cur.RKm, cur.Theta = next.RKm, next.Theta
+		cur.StepKm = spiral.Clamp(spiral.OceanStepKm, pol.StepMin, pol.StepMax)
+		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+	}
+	nearby, err := r.Store.NearbyPlaces(ctx, point.Lat, point.Lng, pol.MergeKm)
+	if err != nil {
+		return 0, err
+	}
+	if nearby >= spiral.CoveredPlaceMin {
+		cur.RKm, cur.Theta = next.RKm, next.Theta
+		cur.StepKm = pol.StepMax
+		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
 	}
 	dry, err := r.Store.DryNearby(ctx, point.Lat, point.Lng, pol.MergeKm)
 	if err != nil {

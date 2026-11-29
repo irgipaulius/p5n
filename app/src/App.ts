@@ -48,6 +48,7 @@ export function mountApp(root: HTMLElement): void {
           <button type="button" id="btn-bake" class="btn" title="Build PMTiles heatmap pyramid and publish to tile storage">Bake tiles</button>
           <div class="stats" id="stats">…</div>
           <span class="status" id="status"></span>
+          <span class="scrape-here" id="scrape-here"></span>
           <span class="bake-status" id="bake-status"></span>
         </div>
         <div class="float float-log glass" id="log"></div>
@@ -102,6 +103,7 @@ export function mountApp(root: HTMLElement): void {
   const logEl = root.querySelector("#log") as HTMLElement;
   const detailEl = root.querySelector("#detail") as HTMLElement;
   const statusEl = root.querySelector("#status") as HTMLElement;
+  const scrapeHereEl = root.querySelector("#scrape-here") as HTMLElement;
   const searchInput = root.querySelector("#search") as HTMLInputElement;
   const searchMeta = root.querySelector("#search-meta") as HTMLElement;
   const btnBake = root.querySelector("#btn-bake") as HTMLButtonElement;
@@ -179,6 +181,8 @@ export function mountApp(root: HTMLElement): void {
               ? "ready"
               : "ready — pan to explore";
     await refreshStats();
+    await refreshScrapeHere();
+    window.setInterval(() => void refreshScrapeHere(), 3000);
     if (baking) startBakePoll();
     await loadAttributes();
     buildTypeFilters();
@@ -496,6 +500,53 @@ export function mountApp(root: HTMLElement): void {
     const data = await resp.json();
     if (!resp.ok || (data as { error?: string }).error) return;
     applyStats(data);
+  }
+
+  function hem(v: number, pos: string, neg: string): string {
+    const n = Math.abs(Number(v) || 0);
+    return n.toFixed(2) + "°" + (v >= 0 ? pos : neg);
+  }
+
+  async function refreshScrapeHere(): Promise<void> {
+    try {
+      const resp = await fetch("https://p5n-api.hyperreader.eu/api/stats");
+      if (!resp.ok) return;
+      const j = (await resp.json()) as {
+        places?: number;
+        here?: {
+          lat?: number;
+          lng?: number;
+          r_km?: number;
+          bearing_deg?: number;
+          step_km?: number;
+          lap?: number;
+          surface?: string;
+          enabled?: boolean;
+          origin_name?: string;
+          nearby_places?: number;
+          skipping?: boolean;
+        };
+      };
+      const h = j.here;
+      if (!h || typeof h.lat !== "number" || typeof h.lng !== "number") return;
+      scrapeHereEl.textContent = [
+        `${h.origin_name || "spiral"} · ${hem(h.lat, "N", "S")} ${hem(h.lng, "E", "W")}`,
+        h.enabled ? "scraping" : "paused",
+        `${Math.round(h.r_km || 0)} km out`,
+        `bearing ${Math.round(h.bearing_deg || 0)}°`,
+        `step ${Math.round(h.step_km || 0)} km`,
+        `lap ${h.lap || 1}`,
+        h.surface === "water" ? "open water, not querying" : "on land",
+        typeof h.nearby_places === "number" ? `${h.nearby_places} stored nearby` : "",
+        h.skipping ? "skipping ahead" : "",
+        typeof j.places === "number" ? `${j.places.toLocaleString()} places` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      p5n.setScrapePosition({ lat: h.lat, lng: h.lng });
+    } catch {
+      /* API not up yet */
+    }
   }
 
   function applyStats(stats: unknown): void {

@@ -15,19 +15,20 @@ import (
 
 // Export writes a GeoJSONSeq of indexed places and, if tippecanoe is installed,
 // bakes PMTiles and uploads pins + manifest to R2. The live map Worker keeps serving that bucket.
-func Export(ctx context.Context, db *sql.DB, dir string, r2c *r2.Client) error {
+// uploaded is true only when manifest.json was written to R2.
+func Export(ctx context.Context, db *sql.DB, dir string, r2c *r2.Client) (uploaded bool, err error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
+		return false, err
 	}
 	seq := filepath.Join(dir, "pins.geojsonseq")
 	f, err := os.Create(seq)
 	if err != nil {
-		return err
+		return false, err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT place_id, lng, lat, type FROM places`)
 	if err != nil {
 		f.Close()
-		return err
+		return false, err
 	}
 	n := 0
 	for rows.Next() {
@@ -36,7 +37,7 @@ func Export(ctx context.Context, db *sql.DB, dir string, r2c *r2.Client) error {
 		if err := rows.Scan(&id, &lng, &lat, &typ); err != nil {
 			rows.Close()
 			f.Close()
-			return err
+			return false, err
 		}
 		fmt.Fprintf(f, `{"type":"Feature","geometry":{"type":"Point","coordinates":[%.6f,%.6f]},"properties":{"id":"%s","t":"%s"}}`+"\n", lng, lat, id, typ)
 		n++
@@ -44,13 +45,13 @@ func Export(ctx context.Context, db *sql.DB, dir string, r2c *r2.Client) error {
 	rows.Close()
 	f.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return false, err
 	}
 	log.Printf("bake: exported %d places", n)
 	tip, err := exec.LookPath("tippecanoe")
 	if err != nil {
 		log.Print("bake: tippecanoe not installed — geojsonseq only")
-		return nil
+		return false, nil
 	}
 	ver := time.Now().UnixMilli()
 	out := filepath.Join(dir, fmt.Sprintf("pins-v%d.pmtiles", ver))
@@ -60,25 +61,25 @@ func Export(ctx context.Context, db *sql.DB, dir string, r2c *r2.Client) error {
 		"--no-feature-limit", "--no-tile-size-limit", "--include=id", "--include=t", "--force", seq)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return err
+		return false, err
 	}
 	if r2c == nil {
 		log.Printf("bake: %s (no R2 credentials, not uploaded)", out)
-		return nil
+		return false, nil
 	}
 	body, err := os.ReadFile(out)
 	if err != nil {
-		return err
+		return false, err
 	}
 	key := filepath.Base(out)
 	if err := r2c.PutBytes(ctx, key, body, "application/vnd.pmtiles"); err != nil {
-		return err
+		return false, err
 	}
 	manifest := fmt.Sprintf(`{"version":%d,"built_at":"%s","place_count":%d,"file":"%s","r2_key":"%s","max_zoom":9}`,
 		ver, time.Now().UTC().Format(time.RFC3339), n, key, key)
 	if err := r2c.PutBytes(ctx, "manifest.json", []byte(manifest), "application/json"); err != nil {
-		return err
+		return false, err
 	}
 	log.Printf("bake: uploaded %s", key)
-	return nil
+	return true, nil
 }
