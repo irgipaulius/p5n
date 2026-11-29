@@ -136,7 +136,7 @@ func (a *API) stats(w http.ResponseWriter, r *http.Request) {
 		lng, _ := here["lng"].(float64)
 		if nearby, err := a.Store.NearbyPlaces(r.Context(), p, lng, pol.MergeKm); err == nil {
 			here["nearby_places"] = nearby
-			here["skipping"] = here["surface"] == "water" || nearby >= spiral.CoveredPlaceMin
+			here["skipping"] = here["surface"] == "water"
 		}
 	}
 	write(w, 200, map[string]any{

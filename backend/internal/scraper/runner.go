@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -67,78 +68,100 @@ func (r *Runner) tick(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	sp := spiral.Policy{StepMin: pol.StepMin, StepMax: pol.StepMax, RMax: pol.RMax, Cap: pol.Cap}
-	point, next, ok := spiral.Advance(spiral.State{RKm: cur.RKm, Theta: cur.Theta, StepKm: cur.StepKm}, spiral.Point{Lat: pol.OriginLat, Lng: pol.OriginLng}, sp)
+	origin := spiral.Point{Lat: pol.OriginLat, Lng: pol.OriginLng}
+	state := spiral.State{RKm: cur.RKm, Theta: cur.Theta, StepKm: cur.StepKm}
+	point := spiral.Position(state, origin)
+	sp := spiral.Policy{RMax: pol.RMax, Cap: pol.Cap}
+
+	if !landmask.NearLand(point.Lat, point.Lng) {
+		learned := state.StepKm
+		hop := learned
+		if hop <= 0 || hop > spiral.OceanStepKm {
+			hop = spiral.OceanStepKm
+		}
+		state.StepKm = hop
+		_, next, ok := spiral.Advance(state, origin, sp)
+		if !ok {
+			cur.Lap++
+			cur.RKm, cur.Theta = 0, 0
+			return time.Duration(pol.DelayMs) * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+		}
+		if learned > 0 {
+			next.StepKm = learned
+		}
+		cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
+		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+	}
+
+	if disk, inside, err := r.Store.ContainingProbe(ctx, point.Lat, point.Lng); err != nil {
+		return 0, err
+	} else if inside {
+		hop := spiral.ExitDistance(point, spiral.Point{Lat: disk.Lat, Lng: disk.Lng}, disk.CoverKm, state.Theta+math.Pi/2)
+		state.StepKm = hop
+		_, next, ok := spiral.Advance(state, origin, sp)
+		if !ok {
+			cur.Lap++
+			cur.RKm, cur.Theta = 0, 0
+			return time.Duration(pol.DelayMs) * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+		}
+		cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
+		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+	}
+
+	hits, err := r.probe(ctx, point)
+	if err != nil {
+		return 0, err
+	}
+	next, ok := spiral.NextState(state, origin, hits, sp)
 	if !ok {
 		cur.Lap++
 		cur.RKm, cur.Theta = 0, 0
 		return time.Duration(pol.DelayMs) * time.Millisecond, r.Store.SaveCursor(ctx, cur)
 	}
-	if !landmask.NearLand(point.Lat, point.Lng) {
-		cur.RKm, cur.Theta = next.RKm, next.Theta
-		cur.StepKm = spiral.Clamp(spiral.OceanStepKm, pol.StepMin, pol.StepMax)
-		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
+	fresh := 0
+	for _, h := range hits {
+		if h.Fresh {
+			fresh++
+		}
 	}
-	nearby, err := r.Store.NearbyPlaces(ctx, point.Lat, point.Lng, pol.MergeKm)
-	if err != nil {
+	radius, _ := spiral.Coverage(point, hits, pol.Cap)
+	if err := r.Store.AddProbe(ctx, point.Lat, point.Lng, len(hits), fresh, next.StepKm, radius); err != nil {
 		return 0, err
 	}
-	if nearby >= spiral.CoveredPlaceMin {
-		cur.RKm, cur.Theta = next.RKm, next.Theta
-		cur.StepKm = pol.StepMax
-		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
-	}
-	dry, err := r.Store.DryNearby(ctx, point.Lat, point.Lng, pol.MergeKm)
-	if err != nil {
-		return 0, err
-	}
-	if dry {
-		cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
-		return 50 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
-	}
-	wire, fresh, err := r.probe(ctx, point, pol.Cap, cur.StepKm)
-	if err != nil {
-		return 0, err
-	}
-	observed := spiral.StepKmFromResult(fresh, pol.Cap, pol.StepMin, pol.StepMax)
-	cur.StepKm = spiral.MergeStep(cur.StepKm, observed, fresh >= pol.Cap, pol.StepMin, pol.StepMax)
-	cur.RKm, cur.Theta = next.RKm, next.Theta
-	if err := r.Store.AddProbe(ctx, point.Lat, point.Lng, wire, fresh, cur.StepKm); err != nil {
-		return 0, err
-	}
+	cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
 	if err := r.Store.SaveCursor(ctx, cur); err != nil {
 		return 0, err
 	}
-	log.Printf("scraper: %.4f,%.4f wire=%d new=%d step=%.0fkm r=%.0f", point.Lat, point.Lng, wire, fresh, cur.StepKm, cur.RKm)
+	log.Printf("scraper: %.4f,%.4f wire=%d new=%d cover=%.1fkm step=%.1fkm r=%.0f", point.Lat, point.Lng, len(hits), fresh, radius, cur.StepKm, cur.RKm)
 	return time.Duration(pol.DelayMs) * time.Millisecond, nil
 }
 
-func (r *Runner) probe(ctx context.Context, p spiral.Point, cap int, step float64) (int, int, error) {
+func (r *Runner) probe(ctx context.Context, p spiral.Point) ([]spiral.Hit, error) {
 	u := fmt.Sprintf("%s?latitude=%.6f&longitude=%.6f", filterURL, p.Lat, p.Lng)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "p5n-cogs/0.1")
 	resp, err := r.Client.Do(req)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	if resp.StatusCode != 200 {
-		return 0, 0, fmt.Errorf("park4night %s", resp.Status)
+		return nil, fmt.Errorf("park4night %s", resp.Status)
 	}
 	var parsed struct {
 		Lieux []map[string]any `json:"lieux"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return 0, 0, err
+		return nil, err
 	}
-	fresh := 0
+	hits := make([]spiral.Hit, 0, len(parsed.Lieux))
 	for _, row := range parsed.Lieux {
 		place, raw := mapPlace(row)
 		if place.ID == "" {
@@ -146,15 +169,11 @@ func (r *Runner) probe(ctx context.Context, p spiral.Point, cap int, step float6
 		}
 		isNew, err := r.Store.Upsert(ctx, place, raw)
 		if err != nil {
-			return len(parsed.Lieux), fresh, err
+			return hits, err
 		}
-		if isNew {
-			fresh++
-		}
+		hits = append(hits, spiral.Hit{Lat: place.Lat, Lng: place.Lng, Fresh: isNew})
 	}
-	_ = step
-	_ = cap
-	return len(parsed.Lieux), fresh, nil
+	return hits, nil
 }
 
 func mapPlace(row map[string]any) (store.Place, string) {

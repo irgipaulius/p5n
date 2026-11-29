@@ -7,12 +7,14 @@ const (
 	EarthRadiusKm = 6371.0
 	// RCapKm stops the spiral just short of the antipode (~20,015 km).
 	RCapKm = 20000
-	// CoveredPlaceMin is how many stored places inside the merge radius count
-	// as "already scraped", so the walker skips the HTTP call and lengthens the step.
-	CoveredPlaceMin = 20
+	// MinStepKm keeps a probe that landed on top of a pin from stalling.
+	MinStepKm = 1
+	// EmptyStepKm is the hop when park4night returns no pins. It is not a
+	// coverage radius, so it must stay small enough to not skip a coast.
+	EmptyStepKm = 20
 	// OceanStepKm is the ground spacing while crossing open water. Small enough
 	// not to step over an island, and there is no park4night request on those steps.
-	OceanStepKm = 50
+	OceanStepKm = 40
 )
 
 type State struct {
@@ -35,41 +37,6 @@ type Policy struct {
 
 func Clamp(n, lo, hi float64) float64 {
 	return math.Max(lo, math.Min(hi, n))
-}
-
-// StepKmFromResult matches the old Worker: step follows NEW pins, not the wire cap.
-// Saturated (~cap new) slows down; zero new jumps to StepMax.
-func StepKmFromResult(newCount, cap int, stepMin, stepMax float64) float64 {
-	if cap <= 0 {
-		cap = 100
-	}
-	if newCount >= cap {
-		return Clamp(16, stepMin, math.Min(22, stepMax))
-	}
-	if newCount <= 0 {
-		return stepMax
-	}
-	switch {
-	case newCount < 5:
-		return Clamp(95, stepMin, stepMax)
-	case newCount < 15:
-		return Clamp(70, stepMin, stepMax)
-	case newCount < 40:
-		return Clamp(48, stepMin, stepMax)
-	case newCount < 70:
-		return Clamp(34, stepMin, stepMax)
-	case newCount < 90:
-		return Clamp(24, stepMin, stepMax)
-	default:
-		return Clamp(16, stepMin, stepMax)
-	}
-}
-
-func MergeStep(prev, observed float64, saturated bool, stepMin, stepMax float64) float64 {
-	if saturated {
-		return Clamp(math.Min(prev, observed), stepMin, stepMax)
-	}
-	return Clamp(prev*0.35+observed*0.65, stepMin, stepMax)
 }
 
 // RadiusLimit is the spiral cap, never past RCapKm.
@@ -106,13 +73,13 @@ func Position(state State, origin Point) Point {
 	return Destination(origin, state.Theta, state.RKm)
 }
 
-// Advance one Archimedean step on the globe.
-// The ring spacing uses the small-circle radius, so the ground step stays
-// about StepKm even as the spiral passes a pole.
+// Advance one step on the globe. StepKm is the ground distance, already chosen
+// from the last park4night response. It is not stretched up to a policy maximum:
+// a 130 km floor is what made successive queries land in different countries.
 func Advance(state State, origin Point, pol Policy) (Point, State, bool) {
-	step := Clamp(state.StepKm, pol.StepMin, pol.StepMax)
-	if step <= 0 {
-		step = pol.StepMin
+	step := state.StepKm
+	if step < MinStepKm {
+		step = MinStepKm
 	}
 	if state.RKm <= 0 {
 		return Destination(origin, 0, 0), State{RKm: step, Theta: 0, StepKm: step}, true
@@ -146,4 +113,28 @@ func wrapLng(lng float64) float64 {
 		lng += 360
 	}
 	return lng
+}
+
+// Haversine is the great-circle distance in kilometres.
+func Haversine(a, b Point) float64 {
+	lat1 := a.Lat * math.Pi / 180
+	lat2 := b.Lat * math.Pi / 180
+	dLat := lat2 - lat1
+	dLng := (b.Lng - a.Lng) * math.Pi / 180
+	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1)*math.Cos(lat2)*math.Sin(dLng/2)*math.Sin(dLng/2)
+	return 2 * EarthRadiusKm * math.Asin(math.Min(1, math.Sqrt(h)))
+}
+
+// Bearing is the initial heading from a to b, radians, 0 = north, east positive.
+func Bearing(a, b Point) float64 {
+	lat1 := a.Lat * math.Pi / 180
+	lat2 := b.Lat * math.Pi / 180
+	dLng := (b.Lng - a.Lng) * math.Pi / 180
+	y := math.Sin(dLng) * math.Cos(lat2)
+	x := math.Cos(lat1)*math.Sin(lat2) - math.Sin(lat1)*math.Cos(lat2)*math.Cos(dLng)
+	th := math.Atan2(y, x)
+	if th < 0 {
+		th += 2 * math.Pi
+	}
+	return th
 }

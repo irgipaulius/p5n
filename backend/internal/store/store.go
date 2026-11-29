@@ -190,12 +190,64 @@ func (s *Store) DryNearby(ctx context.Context, lat, lng, radiusKm float64) (bool
 	return n > 0, err
 }
 
-func (s *Store) AddProbe(ctx context.Context, lat, lng float64, wire, fresh int, step float64) error {
+func (s *Store) AddProbe(ctx context.Context, lat, lng float64, wire, fresh int, step, coverKm float64) error {
 	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO probes (lat, lng, wire_count, new_count, step_km, queried_at)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		lat, lng, wire, fresh, step, time.Now().UTC().Format(time.RFC3339))
+		INSERT INTO probes (lat, lng, wire_count, new_count, step_km, cover_km, queried_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		lat, lng, wire, fresh, step, coverKm, time.Now().UTC().Format(time.RFC3339))
 	return err
+}
+
+// ProbeDisk is a previous response whose pins proved a disk of CoverKm.
+type ProbeDisk struct {
+	Lat     float64
+	Lng     float64
+	CoverKm float64
+}
+
+// ContainingProbe reports a proven disk that contains lat,lng.
+// Rows from the old fixed-pitch walker have a NULL cover and are ignored,
+// because their step was not a coverage radius.
+func (s *Store) ContainingProbe(ctx context.Context, lat, lng float64) (ProbeDisk, bool, error) {
+	const boxKm = 800.0
+	dLat := boxKm / 111.0
+	cos := math.Cos(lat * math.Pi / 180)
+	if cos < 0.2 {
+		cos = 0.2
+	}
+	dLng := boxKm / (111.0 * cos)
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT lat, lng, cover_km FROM probes
+		WHERE cover_km > 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
+		lat-dLat, lat+dLat, lng-dLng, lng+dLng)
+	if err != nil {
+		return ProbeDisk{}, false, err
+	}
+	defer rows.Close()
+	var best ProbeDisk
+	var found bool
+	for rows.Next() {
+		var d ProbeDisk
+		if err := rows.Scan(&d.Lat, &d.Lng, &d.CoverKm); err != nil {
+			return ProbeDisk{}, false, err
+		}
+		dist := haversineKm(lat, lng, d.Lat, d.Lng)
+		if dist < d.CoverKm && (!found || d.CoverKm > best.CoverKm) {
+			best = d
+			found = true
+		}
+	}
+	return best, found, rows.Err()
+}
+
+func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
+	const earth = 6371.0
+	p1 := lat1 * math.Pi / 180
+	p2 := lat2 * math.Pi / 180
+	dLat := (lat2 - lat1) * math.Pi / 180
+	dLng := (lng2 - lng1) * math.Pi / 180
+	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(p1)*math.Cos(p2)*math.Sin(dLng/2)*math.Sin(dLng/2)
+	return 2 * earth * math.Asin(math.Min(1, math.Sqrt(h)))
 }
 
 func (s *Store) Upsert(ctx context.Context, p Place, raw string) (bool, error) {
