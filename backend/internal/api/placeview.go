@@ -58,6 +58,11 @@ func placeView(p store.FullPlace) map[string]any {
 	if comments == nil {
 		comments = []store.Review{}
 	}
+	detail := detailObject(p.Payload)
+	photoCount := p.PhotoCount
+	if n := photoCountOf(detail); n > photoCount {
+		photoCount = n
+	}
 	return map[string]any{
 		"place_id":     p.ID,
 		"name":         p.Name,
@@ -69,11 +74,30 @@ func placeView(p store.FullPlace) map[string]any {
 		"lng":          p.Lng,
 		"rating":       rating,
 		"review_count": p.Reviews,
-		"photo_count":  p.PhotoCount,
+		"photo_count":  photoCount,
 		"attrs0":       p.Attrs0,
 		"attrs1":       p.Attrs1,
-		"detail":       detailObject(p.Payload),
+		"detail":       detail,
 		"reviews":      comments,
+	}
+}
+
+func photoCountOf(detail any) int {
+	m, ok := detail.(map[string]any)
+	if !ok {
+		return 0
+	}
+	photos, _ := m["photos"].([]map[string]string)
+	if n := len(photos); n > 0 {
+		return n
+	}
+	switch n := m["nb_photos"].(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	default:
+		return 0
 	}
 }
 
@@ -85,15 +109,9 @@ func detailObject(raw string) any {
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
 		return nil
 	}
-	if _, ok := m["description"]; ok {
-		return m
-	}
-	if _, ok := m["photos"]; ok {
-		return m
-	}
-	photos := photoURLs(m["photos"])
+	photos := normalizePhotos(m["photos"])
 	return map[string]any{
-		"description":        firstString(m, "description_en", "description", "description_fr"),
+		"description":        firstString(m, "description", "description_en", "description_fr", "description_de", "description_es", "description_it", "description_nl"),
 		"route":              m["route"],
 		"hauteur_limite":     m["hauteur_limite"],
 		"prix_stationnement": m["prix_stationnement"],
@@ -117,26 +135,35 @@ func firstString(m map[string]any, keys ...string) string {
 	return ""
 }
 
-func photoURLs(v any) []string {
-	switch t := v.(type) {
-	case []any:
-		var out []string
-		for _, item := range t {
-			switch p := item.(type) {
-			case string:
-				if p != "" {
-					out = append(out, p)
-				}
-			case map[string]any:
-				if s, ok := p["large"].(string); ok && s != "" {
-					out = append(out, s)
-				} else if s, ok := p["url"].(string); ok && s != "" {
-					out = append(out, s)
-				}
-			}
-		}
-		return out
-	default:
-		return nil
+// normalizePhotos turns park4night photo objects into the {thumb, large} shape
+// the map already renders. Raw rows use link_thumb / link_large; the imported
+// slim payload uses plain URL strings.
+func normalizePhotos(v any) []map[string]string {
+	items, ok := v.([]any)
+	if !ok {
+		return []map[string]string{}
 	}
+	out := make([]map[string]string, 0, len(items))
+	for _, item := range items {
+		switch p := item.(type) {
+		case string:
+			if p != "" {
+				out = append(out, map[string]string{"thumb": p, "large": p})
+			}
+		case map[string]any:
+			large := firstString(p, "large", "link_large", "url", "thumb", "link_thumb")
+			thumb := firstString(p, "thumb", "link_thumb", "link_large", "url", "large")
+			if large == "" {
+				large = thumb
+			}
+			if thumb == "" {
+				thumb = large
+			}
+			if large == "" {
+				continue
+			}
+			out = append(out, map[string]string{"thumb": thumb, "large": large})
+		}
+	}
+	return out
 }

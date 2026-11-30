@@ -16,9 +16,25 @@ export interface PlacePhoto {
 
 type PhotoInput = string | PlacePhoto;
 
+function strField(p: Record<string, unknown>, key: string): string {
+  const v = p[key];
+  return typeof v === "string" ? v.trim() : "";
+}
+
 function normalizePhotos(raw: PhotoInput[] | undefined): PlacePhoto[] {
   if (!raw?.length) return [];
-  return raw.map((p) => (typeof p === "string" ? { thumb: p, large: p } : p)).filter((p) => p.thumb || p.large);
+  const out: PlacePhoto[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      if (item) out.push({ thumb: item, large: item });
+      continue;
+    }
+    const rec = item as unknown as Record<string, unknown>;
+    const large = strField(rec, "large") || strField(rec, "link_large") || strField(rec, "url") || strField(rec, "thumb") || strField(rec, "link_thumb");
+    const thumb = strField(rec, "thumb") || strField(rec, "link_thumb") || large;
+    if (thumb || large) out.push({ thumb: thumb || large, large: large || thumb });
+  }
+  return out;
 }
 
 export interface PlaceDetail {
