@@ -9,12 +9,13 @@ const (
 	RCapKm = 20000
 	// MinStepKm keeps a probe that landed on top of a pin from stalling.
 	MinStepKm = 1
-	// EmptyStepKm is the hop when park4night returns no pins. It is not a
-	// coverage radius, so it must stay small enough to not skip a coast.
-	EmptyStepKm = 20
-	// OceanStepKm is the ground spacing while crossing open water. Small enough
-	// not to step over an island, and there is no park4night request on those steps.
-	OceanStepKm = 40
+	// EmptyStepKm is the hop when the response has no pins ahead. Small enough
+	// to keep sampling the coast instead of leaving Spain.
+	EmptyStepKm = 8
+	// OceanStepKm is the ground spacing while crossing open water. There is no
+	// park4night request on those steps, and the hop stays short so an island
+	// is not stepped over.
+	OceanStepKm = 30
 )
 
 type State struct {

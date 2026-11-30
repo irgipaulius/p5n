@@ -2,7 +2,7 @@
 
 Host SQLite, rate-limited spiral scrape, and PMTiles bake. The website stays at `park5night.hyperreader.eu` (the existing map Worker and R2 tiles). This CoGS app is the API.
 
-Scraper is off until `POST /api/scrape {"enabled":true}`. It walks out from Murcia. Each park4night response is the nearest 100 pins; the next query moves at most twice the radius of the pins that were not already stored. Open water is skipped. Changing delay or step bounds does not reset the cursor. A deploy applies migration `00002`, which moves the origin to Murcia and resets the radius once.
+Scraper is off until `POST /api/scrape {"enabled":true}`. It walks out from Murcia by ground distance. The next query sits short of the furthest pin ahead when that page is all new, and a little further when some of those pins were already stored. Neighborhoods that already have stored pins, and open water, are skipped. A deploy applies migration `00005`, which puts the cursor back at Murcia once. Changing delay or step bounds does not reset it again.
 
 ## Import the old database once
 

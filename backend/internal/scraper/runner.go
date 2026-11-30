@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -74,36 +73,31 @@ func (r *Runner) tick(ctx context.Context) (time.Duration, error) {
 	sp := spiral.Policy{RMax: pol.RMax, Cap: pol.Cap}
 
 	if !landmask.NearLand(point.Lat, point.Lng) {
-		learned := state.StepKm
-		hop := learned
-		if hop <= 0 || hop > spiral.OceanStepKm {
-			hop = spiral.OceanStepKm
-		}
-		state.StepKm = hop
+		state.StepKm = spiral.OceanStepKm
 		_, next, ok := spiral.Advance(state, origin, sp)
 		if !ok {
 			cur.Lap++
 			cur.RKm, cur.Theta = 0, 0
 			return time.Duration(pol.DelayMs) * time.Millisecond, r.Store.SaveCursor(ctx, cur)
 		}
-		if learned > 0 {
-			next.StepKm = learned
-		}
+		next.StepKm = spiral.OceanStepKm
 		cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
 		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
 	}
 
-	if disk, inside, err := r.Store.ContainingProbe(ctx, point.Lat, point.Lng); err != nil {
+	nearby, err := r.Store.NearbyPlaces(ctx, point.Lat, point.Lng, spiral.KnownSkipRadiusKm)
+	if err != nil {
 		return 0, err
-	} else if inside {
-		hop := spiral.ExitDistance(point, spiral.Point{Lat: disk.Lat, Lng: disk.Lng}, disk.CoverKm, state.Theta+math.Pi/2)
-		state.StepKm = hop
+	}
+	if nearby >= spiral.KnownSkipMinPins {
+		state.StepKm = spiral.KnownSkipKm
 		_, next, ok := spiral.Advance(state, origin, sp)
 		if !ok {
 			cur.Lap++
 			cur.RKm, cur.Theta = 0, 0
 			return time.Duration(pol.DelayMs) * time.Millisecond, r.Store.SaveCursor(ctx, cur)
 		}
+		next.StepKm = spiral.KnownSkipKm
 		cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
 		return 20 * time.Millisecond, r.Store.SaveCursor(ctx, cur)
 	}
@@ -112,7 +106,7 @@ func (r *Runner) tick(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	next, ok := spiral.NextState(state, origin, hits, sp)
+	next, ok := spiral.Walk(state, origin, hits, sp)
 	if !ok {
 		cur.Lap++
 		cur.RKm, cur.Theta = 0, 0
@@ -124,15 +118,14 @@ func (r *Runner) tick(ctx context.Context) (time.Duration, error) {
 			fresh++
 		}
 	}
-	radius, _ := spiral.Coverage(point, hits, pol.Cap)
-	if err := r.Store.AddProbe(ctx, point.Lat, point.Lng, len(hits), fresh, next.StepKm, radius); err != nil {
+	if err := r.Store.AddProbe(ctx, point.Lat, point.Lng, len(hits), fresh, next.StepKm, next.StepKm); err != nil {
 		return 0, err
 	}
 	cur.RKm, cur.Theta, cur.StepKm = next.RKm, next.Theta, next.StepKm
 	if err := r.Store.SaveCursor(ctx, cur); err != nil {
 		return 0, err
 	}
-	log.Printf("scraper: %.4f,%.4f wire=%d new=%d cover=%.1fkm step=%.1fkm r=%.0f", point.Lat, point.Lng, len(hits), fresh, radius, cur.StepKm, cur.RKm)
+	log.Printf("scraper: %.4f,%.4f wire=%d new=%d step=%.1fkm r=%.0f", point.Lat, point.Lng, len(hits), fresh, cur.StepKm, cur.RKm)
 	return time.Duration(pol.DelayMs) * time.Millisecond, nil
 }
 

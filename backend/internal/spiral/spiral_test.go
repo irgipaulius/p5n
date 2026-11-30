@@ -17,89 +17,82 @@ func TestAdvanceDoesNotResetRadius(t *testing.T) {
 	}
 }
 
-func TestStepIsTwoROfNewPins(t *testing.T) {
-	query := Point{Lat: 32.0, Lng: 53.0}
-	// Already-stored pins out at 40 km must not set the step.
-	// New pins only reach 8 km, so the next query is 16 km away, not 130.
+func TestAllNewAdvancesLessThanKnown(t *testing.T) {
+	query := Point{Lat: 37.99, Lng: -1.13}
+	travel := 0.0 // north
+	allNew := []Hit{
+		hitAt(query, 0, 4, true),
+		hitAt(query, 0.2, 8, true),
+		hitAt(query, -0.2, 12, true),
+	}
+	mixed := []Hit{
+		hitAt(query, 0, 4, false),
+		hitAt(query, 0.2, 8, true),
+		hitAt(query, -0.2, 12, true),
+	}
+	known := []Hit{
+		hitAt(query, 0, 4, false),
+		hitAt(query, 0.2, 8, false),
+		hitAt(query, -0.2, 12, false),
+	}
+	a := StepAlong(query, travel, allNew)
+	b := StepAlong(query, travel, mixed)
+	c := StepAlong(query, travel, known)
+	if !(a < b && b < c) {
+		t.Fatalf("steps new=%.1f mixed=%.1f known=%.1f", a, b, c)
+	}
+	if a > 10 {
+		t.Fatalf("all-new step %.1f is too long for a 12 km cluster", a)
+	}
+	if c > MaxStepKm {
+		t.Fatalf("known step %.1f exceeds cap", c)
+	}
+}
+
+func TestOutlierAheadDoesNotLeaveSpain(t *testing.T) {
+	query := Point{Lat: 37.99, Lng: -1.13}
 	hits := []Hit{
-		{Lat: Destination(query, 0, 40).Lat, Lng: Destination(query, 0, 40).Lng, Fresh: false},
-		{Lat: Destination(query, 1, 8).Lat, Lng: Destination(query, 1, 8).Lng, Fresh: true},
-		{Lat: Destination(query, 2, 5).Lat, Lng: Destination(query, 2, 5).Lng, Fresh: true},
+		hitAt(query, 0, 4, true),
+		hitAt(query, 0.1, 8, true),
+		hitAt(query, 0.2, 12, true),
+		hitAt(query, 0, 220, true),
 	}
-	radius, step := Coverage(query, hits, 100)
-	if math.Abs(radius-8) > 0.2 {
-		t.Fatalf("radius %v", radius)
-	}
-	if math.Abs(step-16) > 0.2 {
-		t.Fatalf("step %v", step)
+	step := StepAlong(query, 0, hits)
+	if step > 12 {
+		t.Fatalf("step %.1f followed the 220 km pin", step)
 	}
 }
 
-func TestDuplicateDiskUsesFullRadius(t *testing.T) {
-	query := Point{Lat: 24.0, Lng: 45.0}
-	far := Destination(query, 0.4, 11)
-	hits := []Hit{{Lat: far.Lat, Lng: far.Lng, Fresh: false}}
-	_, step := Coverage(query, hits, 100)
-	if math.Abs(step-22) > 0.3 {
-		t.Fatalf("step %v, want 22", step)
-	}
-}
-
-func TestOutlierDoesNotSetStep(t *testing.T) {
-	query := Point{Lat: 15.5, Lng: 44.2}
-	hits := []Hit{
-		hitAt(query, 0.2, 2, true),
-		hitAt(query, 1.0, 4, true),
-		hitAt(query, 2.0, 6, true),
-		hitAt(query, 3.0, 250, true),
-	}
-	radius, step := Coverage(query, hits, 100)
-	if radius > 20 {
-		t.Fatalf("outlier inflated radius to %v", radius)
-	}
-	if step > 40 {
-		t.Fatalf("step %v jumps countries", step)
-	}
-}
-
-func TestFullPageKeepsFarthest(t *testing.T) {
-	query := Point{Lat: 36, Lng: 3}
-	hits := make([]Hit, 100)
-	for i := range hits {
-		hits[i] = hitAt(query, float64(i)*0.05, float64(i+1)*1.5, true)
-	}
-	radius, step := Coverage(query, hits, 100)
-	want := 100 * 1.5
-	if math.Abs(radius-want) > 1 {
-		t.Fatalf("radius %v want %v", radius, want)
-	}
-	if math.Abs(step-2*want) > 2 {
-		t.Fatalf("step %v", step)
-	}
-}
-
-func TestEmptyResponseDoesNotJump(t *testing.T) {
-	_, step := Coverage(Point{Lat: 1, Lng: 1}, nil, 100)
-	if step != EmptyStepKm {
-		t.Fatalf("step %v", step)
-	}
-}
-
-func TestNextStateDoesNotKeepOldPitch(t *testing.T) {
+func TestWalkStaysAShortHopFromTheQuery(t *testing.T) {
 	origin := Point{Lat: 37.9922, Lng: -1.1307}
-	state := State{RKm: 4300, Theta: 0.8, StepKm: 130}
+	state := State{RKm: 180, Theta: 0.4, StepKm: 130}
 	query := Position(state, origin)
-	hits := []Hit{hitAt(query, 0.3, 8, true)}
-	next, ok := NextState(state, origin, hits, Policy{RMax: 20000, Cap: 100})
+	travel := TravelBearing(state.Theta)
+	hits := []Hit{
+		hitAt(query, travel, 6, true),
+		hitAt(query, travel+0.2, 10, true),
+		hitAt(query, travel+math.Pi, 40, true), // behind the walk, ignored
+	}
+	next, ok := Walk(state, origin, hits, Policy{RMax: 20000})
 	if !ok {
 		t.Fatal("expected a next point")
 	}
 	got := Haversine(query, Position(next, origin))
-	if got < 12 || got > 18 {
-		t.Fatalf("moved %.1f km after an 8 km pin; want about 16, old pitch was 130", got)
+	if got > MaxStepKm+1 {
+		t.Fatalf("moved %.1f km", got)
 	}
 	if next.RKm+0.05 < state.RKm {
 		t.Fatalf("rewound %+v", next)
+	}
+	if math.Abs(got-next.StepKm) > 1.5 {
+		t.Fatalf("ground %.1f vs step %.1f", got, next.StepKm)
+	}
+}
+
+func TestEmptyResponseDoesNotJump(t *testing.T) {
+	step := StepAlong(Point{Lat: 38, Lng: -1}, 0, nil)
+	if step != EmptyStepKm {
+		t.Fatalf("step %v", step)
 	}
 }
 
@@ -116,19 +109,6 @@ func TestGroundStepDoesNotGrowWithRadius(t *testing.T) {
 		if math.Abs(got-16) > 1.5 {
 			t.Fatalf("r=%v ground step %.1f", r, got)
 		}
-	}
-}
-
-func TestExitDistanceLeavesTheDisk(t *testing.T) {
-	point := Point{Lat: 30, Lng: 40}
-	center := Destination(point, math.Pi, 5) // 5 km south
-	away := ExitDistance(point, center, 20, 0)
-	if away < 14 || away > 17 {
-		t.Fatalf("heading away: %.1f", away)
-	}
-	through := ExitDistance(point, center, 20, math.Pi)
-	if through < 24 || through > 27 {
-		t.Fatalf("through the disk: %.1f", through)
 	}
 }
 
