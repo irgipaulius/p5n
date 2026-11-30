@@ -261,7 +261,7 @@ export function renderPlaceDetail(data: PlaceDetail, defs: AttributeDef[], typeI
   if (contact.length) html += `<div class="detail-contact">${contact.join("")}</div>`;
 
   if (reviews.length) {
-    html += `<details class="detail-reviews-wrap"><summary>Reviews (${reviews.length})</summary><ul class="detail-reviews">`;
+    html += `<section class="detail-reviews-wrap"><h3>Reviews (${reviews.length})</h3><ul class="detail-reviews">`;
     for (const r of reviews.slice(0, 12)) {
       const stars = r.rating != null ? `${"★".repeat(Math.round(r.rating))}` : "";
       const who = escapeHtml(String(r.author || "Guest"));
@@ -269,7 +269,7 @@ export function renderPlaceDetail(data: PlaceDetail, defs: AttributeDef[], typeI
       const text = escapeHtml(String(r.comment || "").trim());
       html += `<li><div class="review-head"><strong>${who}</strong> <span class="review-stars">${stars}</span> <span class="muted">${when}</span></div>${text ? `<p>${text}</p>` : ""}</li>`;
     }
-    html += `</ul></details>`;
+    html += `</ul></section>`;
   }
 
   html += `</div>`;

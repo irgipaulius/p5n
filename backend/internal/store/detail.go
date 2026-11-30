@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
+	"time"
 )
 
 type Review struct {
+	ID        string   `json:"-"`
 	Rating    *float64 `json:"rating"`
 	Author    string   `json:"author"`
 	CreatedAt string   `json:"created_at"`
@@ -68,4 +71,34 @@ func (s *Store) GetFull(ctx context.Context, id string) (FullPlace, bool, error)
 		p.Comments = append(p.Comments, rv)
 	}
 	return p, true, rows.Err()
+}
+
+// SaveReviews replaces the stored comments for one place and sets review_count.
+func (s *Store) SaveReviews(ctx context.Context, placeID string, rows []Review) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM reviews WHERE place_id = ?`, placeID); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	n := 0
+	for _, rv := range rows {
+		if rv.ID == "" || strings.TrimSpace(rv.Comment) == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO reviews (review_id, place_id, rating, author, created_at, comment, scraped_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			rv.ID, placeID, rv.Rating, nullStr(rv.Author), nullStr(rv.CreatedAt), rv.Comment, now); err != nil {
+			return err
+		}
+		n++
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE places SET review_count = ? WHERE place_id = ?`, n, placeID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

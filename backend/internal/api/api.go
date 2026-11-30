@@ -40,6 +40,7 @@ func (a *API) place(w http.ResponseWriter, r *http.Request) {
 		write(w, 404, map[string]any{"error": "not found"})
 		return
 	}
+	a.loadComments(r.Context(), &p)
 	write(w, 200, placeView(p))
 }
 
