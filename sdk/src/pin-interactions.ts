@@ -1,6 +1,17 @@
 import maplibregl from "maplibre-gl";
 import type { Map as MaplibreMap, GeoJSONSource } from "maplibre-gl";
 import { geohash4Bbox } from "./geohash";
+import { evLayerIds } from "./layers/ev-chargers";
+
+
+function evLayersOn(map: MaplibreMap): string[] {
+  return evLayerIds().filter((id) => Boolean(map.getLayer(id)));
+}
+
+function evFeatureAt(map: MaplibreMap, point: maplibregl.PointLike): boolean {
+  const layers = evLayersOn(map);
+  return layers.length > 0 && map.queryRenderedFeatures(point, { layers }).length > 0;
+}
 
 /** Layers that accept pin / cluster / grid clicks. */
 export function interactivePinLayerIds(map: MaplibreMap): string[] {
@@ -116,6 +127,7 @@ export function registerPinInteractions(
   handler: (pin: { id: string; lat: number; lng: number; t: number }) => void,
 ): void {
   map.on("click", (e) => {
+    if (evFeatureAt(map, e.point)) return;
     const layers = interactivePinLayerIds(map);
     if (layers.length === 0) return;
 
@@ -169,7 +181,7 @@ export function registerPinInteractions(
       map.getCanvas().style.cursor = "";
       return;
     }
-    const hit = map.queryRenderedFeatures(e.point, { layers }).length > 0;
+    const hit = evFeatureAt(map, e.point) || map.queryRenderedFeatures(e.point, { layers }).length > 0;
     map.getCanvas().style.cursor = hit ? "pointer" : "";
   });
 }

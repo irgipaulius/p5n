@@ -3,13 +3,14 @@
  * Serves SPA assets, PMTiles from R2, manifest from R2, stub place detail.
  */
 import { handleDbExportDownload } from "./db-export";
+import { handleEvTileRequest } from "./ev-chargers";
 import { queryViewportPinsFromR2 } from "./tiles-viewport-pins";
 import type { Env } from "./types";
 
 const COGS_API = "https://p5n-api.hyperreader.eu";
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -93,6 +94,10 @@ export default {
     if (request.method === "GET" && pathname === "/api/tiles/bake/status") {
       return proxyAPI(request, "/api/tiles/bake/status");
     }
+    if ((request.method === "GET" || request.method === "HEAD") && /^\/api\/ev\/tiles\/\d+\/\d+\/\d+\/?$/.test(pathname)) {
+      return handleEvTileRequest(request, env, ctx);
+    }
+
     if (request.method === "GET" && pathname === "/api/stats") {
       const live = await cogsStats(env);
       if (live) return json(live, 200, { "cache-control": "public, max-age=30", "x-p5n-source": "cogs" });

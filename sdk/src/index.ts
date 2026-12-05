@@ -616,6 +616,7 @@ export class P5nMap {
   }
 }
 
+export { installEvChargers, type EvChargersController, type EvHint } from "./ev-chargers";
 export * from "./colors";
 export { typeIconSvg, attrIcon, ATTR_ICONS } from "./icons/pin-icons";
 export * from "./types";

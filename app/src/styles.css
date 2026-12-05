@@ -1084,3 +1084,84 @@ html, body, #app {
     max-height: 72vh;
   }
 }
+
+
+/* EV charger overlay */
+.ev-layer-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chip#chip-ev.active {
+  border-color: rgba(20, 184, 166, 0.55);
+  background: rgba(20, 184, 166, 0.14);
+}
+
+.ev-chip-bolt {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.ev-hint {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  color: #ccfbf1;
+  font-size: 12px;
+  z-index: 16;
+  pointer-events: none;
+}
+
+.ev-pop {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #e2e8f0;
+}
+
+.ev-pop-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.ev-pop-row {
+  color: #cbd5e1;
+}
+
+.ev-pop-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: #5eead4;
+}
+
+.maplibregl-popup.ev-pop-popup .maplibregl-popup-content,
+.maplibregl-popup .ev-pop {
+  /* popup is mounted inside default MapLibre chrome */
+}
+
+.maplibregl-popup-content:has(.ev-pop) {
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0;
+  border: 1px solid rgba(20, 184, 166, 0.3);
+  border-radius: 10px;
+  padding: 10px 12px 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.maplibregl-popup-content:has(.ev-pop) .maplibregl-popup-close-button {
+  color: #94a3b8;
+  font-size: 16px;
+}
+
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip:has(+ .maplibregl-popup-content:has(.ev-pop)),
+.maplibregl-popup:has(.ev-pop) .maplibregl-popup-tip {
+  border-top-color: rgba(15, 23, 42, 0.94);
+}

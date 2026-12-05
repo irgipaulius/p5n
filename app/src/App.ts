@@ -1,4 +1,4 @@
-import { P5nMap, TYPE_LABELS, attrIcon, typeIconSvg, typeToInt, type PinFeature } from "@p5n/sdk";
+import { P5nMap, TYPE_LABELS, attrIcon, installEvChargers, typeIconSvg, typeToInt, type EvHint, type PinFeature } from "@p5n/sdk";
 import maplibregl from "maplibre-gl";
 import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
@@ -32,6 +32,7 @@ export function mountApp(root: HTMLElement): void {
         </button>
       </header>
       <p class="search-meta" id="search-meta" aria-live="polite"></p>
+      <p class="ev-hint" id="ev-hint" hidden aria-live="polite"></p>
 
 
       <button type="button" class="float float-admin-toggle glass mobile-only" id="btn-admin-toggle" aria-expanded="false" aria-label="Scraper &amp; log">
@@ -61,6 +62,15 @@ export function mountApp(root: HTMLElement): void {
           <button type="button" class="btn-icon" id="btn-close-drawer" aria-label="Close">✕</button>
         </header>
         <div class="drawer-scroll">
+        <section class="drawer-section">
+          <h3>Layers</h3>
+          <label class="chip" id="chip-ev">
+            <input type="checkbox" id="ev-chargers" />
+            <span class="ev-chip-bolt" aria-hidden="true">⚡</span>
+            <span>EV chargers</span>
+          </label>
+          <p class="ev-layer-note">Public Type 2 only, from zoom 11.</p>
+        </section>
         <section class="drawer-section">
           <h3>Quality</h3>
           <div class="filter-row">
@@ -116,6 +126,9 @@ export function mountApp(root: HTMLElement): void {
   const starHint = root.querySelector("#star-hint") as HTMLElement;
   const hasPhotosEl = root.querySelector("#has-photos") as HTMLInputElement;
   const chipPhotos = root.querySelector("#chip-photos") as HTMLElement;
+  const evToggle = root.querySelector("#ev-chargers") as HTMLInputElement;
+  const chipEv = root.querySelector("#chip-ev") as HTMLElement;
+  const evHintEl = root.querySelector("#ev-hint") as HTMLElement;
   const adminWrap = root.querySelector("#admin-wrap") as HTMLElement;
   const btnAdminToggle = root.querySelector("#btn-admin-toggle") as HTMLButtonElement;
   const btnInstall = root.querySelector("#btn-install") as HTMLButtonElement;
@@ -127,6 +140,17 @@ export function mountApp(root: HTMLElement): void {
   let searchGeneration = 0;
 
   const p5n = new P5nMap(mapEl, { apiBase: API_BASE, dark: true });
+  const evChargers = installEvChargers(p5n.map, API_BASE, {
+    onHint(hint: EvHint) {
+      if (!hint) {
+        evHintEl.hidden = true;
+        evHintEl.textContent = "";
+        return;
+      }
+      evHintEl.hidden = false;
+      evHintEl.textContent = hint === "zoom-in-for-more" ? "Zoom in for more chargers" : "Zoom in to see EV chargers";
+    },
+  });
   installPullRefreshGuard(mapEl);
   p5n.map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
   p5n.map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "bottom-right");
@@ -461,6 +485,16 @@ export function mountApp(root: HTMLElement): void {
     })();
   });
 
+  evToggle.addEventListener("change", () => {
+    const on = evToggle.checked;
+    chipEv.classList.toggle("active", on);
+    evChargers.setEnabled(on);
+    if (!on) {
+      evHintEl.hidden = true;
+      evHintEl.textContent = "";
+    }
+  });
+
   btnFilters.addEventListener("click", () => {
     const open = drawer.classList.toggle("open");
     btnFilters.setAttribute("aria-expanded", String(open));
@@ -483,6 +517,11 @@ export function mountApp(root: HTMLElement): void {
     updateStarUi();
     hasPhotosEl.checked = false;
     chipPhotos.classList.remove("active");
+    evToggle.checked = false;
+    chipEv.classList.remove("active");
+    evChargers.setEnabled(false);
+    evHintEl.hidden = true;
+    evHintEl.textContent = "";
     p5n.clearFilteredPins();
     p5n.filterTypes([...selectedTypes]);
     searchMeta.textContent = "";

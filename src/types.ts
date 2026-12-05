@@ -16,6 +16,8 @@ export interface Env {
   CRAWL_CHAIN_SECRET?: string;
   /** Query/header token for GET /api/export/db (full DB dump). */
   EXPORT_DOWNLOAD_TOKEN?: string;
+  /** Open Charge Map key for /api/ev/tiles — set with wrangler secret put. Never commit it. */
+  OCM_API_KEY?: string;
   /** Service binding for reliable self-invocation (optional). */
   SELF?: Fetcher;
 }
