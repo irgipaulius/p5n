@@ -151,7 +151,11 @@ function json(data: unknown, status: number, headers: Record<string, string>): R
 }
 
 function evHeaders(cache: "HIT" | "MISS" | "SKIP", extra: Record<string, string> = {}): Record<string, string> {
-  const headers: Record<string, string> = { "x-p5n-ev-cache": cache, ...extra };
+  const headers: Record<string, string> = {
+    "content-type": "application/json; charset=utf-8",
+    "x-p5n-ev-cache": cache,
+    ...extra,
+  };
   if (cache === "HIT" || cache === "MISS") headers["cache-control"] = CACHE_CONTROL;
   else headers["cache-control"] = "no-store";
   return headers;
@@ -164,9 +168,7 @@ async function readCache(request: Request, tile: EvTileCoord): Promise<Response 
     const body = await hit.text();
     return new Response(body, {
       status: 200,
-      headers: evHeaders("HIT", {
-        "content-type": hit.headers.get("content-type") ?? "application/json; charset=utf-8",
-      }),
+      headers: evHeaders("HIT"),
     });
   } catch {
     return null;
