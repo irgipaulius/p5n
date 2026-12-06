@@ -11,7 +11,7 @@ DEFAULT_LNG = "19.641004"
 TILES_PUBLIC_URL = "https://park5night.hyperreader.eu"
 # Zoomed-in pins come from the CoGS p5n app (backend/).
 COGS_API_URL = "https://p5n-api.hyperreader.eu"
-# CRAWL_CHAIN_SECRET, EXPORT_DOWNLOAD_TOKEN, and OCM_API_KEY are Worker secrets.
+# CRAWL_CHAIN_SECRET, EXPORT_DOWNLOAD_TOKEN, OCM_API_KEY, and P5N_MCP_TOKEN are Worker secrets.
 # Set them with `wrangler secret put`. Never put them in this file.
 
 # ARCHIVE: D1 unbound on purpose — project cancelled, stop monthly row-read burn.

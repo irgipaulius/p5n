@@ -4,6 +4,7 @@
  */
 import { handleDbExportDownload } from "./db-export";
 import { handleEvTileRequest } from "./ev-chargers";
+import { MCP_PATH, handleMcpRequest } from "./mcp";
 import { queryViewportPinsFromR2 } from "./tiles-viewport-pins";
 import type { Env } from "./types";
 
@@ -22,6 +23,14 @@ export default {
       pathname === "/favicon.ico"
     ) {
       if (env.ASSETS) return env.ASSETS.fetch(request);
+      return json({ error: "not found" }, 404);
+    }
+
+    if (pathname === MCP_PATH || pathname === `${MCP_PATH}/`) {
+      return handleMcpRequest(request, env, ctx);
+    }
+    // No OAuth here: MCP clients probing for it must get a 404, not the SPA page.
+    if (pathname.startsWith("/.well-known/oauth-")) {
       return json({ error: "not found" }, 404);
     }
 

@@ -18,6 +18,8 @@ export interface Env {
   EXPORT_DOWNLOAD_TOKEN?: string;
   /** Open Charge Map key for /api/ev/tiles — set with wrangler secret put. Never commit it. */
   OCM_API_KEY?: string;
+  /** Bearer token for /mcp — set with wrangler secret put. Never commit it. */
+  P5N_MCP_TOKEN?: string;
   /** Service binding for reliable self-invocation (optional). */
   SELF?: Fetcher;
 }
