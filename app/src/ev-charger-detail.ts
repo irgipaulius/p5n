@@ -27,8 +27,14 @@ export const evChargerPresenter: OverlayPresenter = {
 
   notes(f): OverlayNote[] {
     if (unverified(f)) {
-      const when = shortDate(f.updated);
-      return [{ tone: "warn", text: `Not in Spain's official charger register. ${when ? `Last verified on Open Charge Map: ${when}.` : "Open Charge Map has no verification date."}` }];
+      const verified = shortDate(str(f.props.verified));
+      const updated = shortDate(f.updated);
+      const when = verified
+        ? `Last verified on Open Charge Map: ${verified}.`
+        : updated
+          ? `Never verified on Open Charge Map; last updated ${updated}.`
+          : "Never verified on Open Charge Map.";
+      return [{ tone: "warn", text: `Not in Spain's official charger register. ${when}` }];
     }
     if (f.source === EV_SOURCE_ES_OFFICIAL) {
       const when = shortDate(f.updated);

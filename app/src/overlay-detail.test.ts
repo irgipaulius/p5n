@@ -57,6 +57,11 @@ describe("EV charger detail card", () => {
     assert.deepEqual(hrefs(html).slice(2), ["https://map.openchargemap.io/?id=205154"], "no official record link exists, so only the merged OCM pin");
   });
 
+  it("says updated, not verified, when Open Charge Map has no verification date", () => {
+    const html = renderOverlayDetail({ ...zacatin, updated: "2024-02-01", props: { ...zacatin.props, verified: null } }, evChargerPresenter);
+    assert.match(html, /Never verified on Open Charge Map; last updated 1 Feb 2024\./);
+  });
+
   it("formats dates without locale surprises", () => {
     assert.equal(shortDate("2025-04-07"), "7 Apr 2025");
     assert.equal(shortDate(null), "");
