@@ -616,7 +616,10 @@ export class P5nMap {
   }
 }
 
-export { installEvChargers, type EvChargersController, type EvHint } from "./ev-chargers";
+export { installOverlayLayer, type OverlayController, type OverlayHint, type OverlayOptions } from "./overlays/install";
+export type { OverlayStyle } from "./overlays/style";
+export { evChargerStyle } from "./layers/ev-chargers";
+export { OVERLAY_LAYERS, type OverlayFeature } from "../../shared/overlays";
 export * from "./colors";
 export { typeIconSvg, attrIcon, ATTR_ICONS } from "./icons/pin-icons";
 export * from "./types";

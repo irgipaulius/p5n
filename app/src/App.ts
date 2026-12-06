@@ -1,9 +1,23 @@
-import { P5nMap, TYPE_LABELS, attrIcon, installEvChargers, typeIconSvg, typeToInt, type EvHint, type PinFeature } from "@p5n/sdk";
+import {
+  OVERLAY_LAYERS,
+  P5nMap,
+  TYPE_LABELS,
+  attrIcon,
+  evChargerStyle,
+  installOverlayLayer,
+  typeIconSvg,
+  typeToInt,
+  type OverlayFeature,
+  type OverlayHint,
+  type PinFeature,
+} from "@p5n/sdk";
 import maplibregl from "maplibre-gl";
 import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { canShowInstallButton, promptInstall, watchInstallPrompt } from "./install-app";
+import { evChargerPresenter } from "./ev-charger-detail";
+import { renderOverlayDetail } from "./overlay-detail";
 import { initPlaceDetailPanel, loadPlaceDetail, parsePlaceIdFromPath, renderPlaceDetail, renderPlaceDetailSkeleton, renderPlaceDisabled } from "./place-detail";
 
 const API_BASE = import.meta.env.DEV ? "" : "";
@@ -69,7 +83,7 @@ export function mountApp(root: HTMLElement): void {
             <span class="ev-chip-bolt" aria-hidden="true">⚡</span>
             <span>EV chargers</span>
           </label>
-          <p class="ev-layer-note">Public Type 2 only, from zoom 11.</p>
+          <p class="ev-layer-note">Public Type 2 only, from zoom 11. Amber bolts are missing from Spain's official register.</p>
         </section>
         <section class="drawer-section">
           <h3>Quality</h3>
@@ -140,8 +154,9 @@ export function mountApp(root: HTMLElement): void {
   let searchGeneration = 0;
 
   const p5n = new P5nMap(mapEl, { apiBase: API_BASE, dark: true });
-  const evChargers = installEvChargers(p5n.map, API_BASE, {
-    onHint(hint: EvHint) {
+  const evChargers = installOverlayLayer(p5n.map, API_BASE, OVERLAY_LAYERS["ev-chargers"], evChargerStyle, {
+    onSelect: (f) => openOverlayFeature(f),
+    onHint(hint: OverlayHint) {
       if (!hint) {
         evHintEl.hidden = true;
         evHintEl.textContent = "";
@@ -227,6 +242,7 @@ export function mountApp(root: HTMLElement): void {
     }
 
     if (opts.pin) p5n.selectPin(opts.pin);
+    evChargers.select(null);
     detailEl.classList.add("open");
     detailEl.innerHTML = renderPlaceDetailSkeleton();
     detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
@@ -254,6 +270,16 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+  function openOverlayFeature(f: OverlayFeature): void {
+    p5n.selectPin(null);
+    if (parsePlaceIdFromPath()) history.pushState(null, "", "/");
+    detailEl.style.transform = "";
+    detailEl.classList.add("open");
+    detailEl.innerHTML = renderOverlayDetail(f, evChargerPresenter);
+    detailEl.scrollTop = 0;
+    detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
+  }
+
   p5n.onPinClick(async (pin) => {
     await openPlaceById(pin.id, { pin });
   });
@@ -262,6 +288,7 @@ export function mountApp(root: HTMLElement): void {
     detailEl.classList.remove("open");
     detailEl.style.transform = "";
     p5n.selectPin(null);
+    evChargers.select(null);
     if (parsePlaceIdFromPath()) {
       history.pushState(null, "", "/");
     }
@@ -490,6 +517,7 @@ export function mountApp(root: HTMLElement): void {
     chipEv.classList.toggle("active", on);
     evChargers.setEnabled(on);
     if (!on) {
+      if (detailEl.querySelector(".overlay-attribution")) closeDetail();
       evHintEl.hidden = true;
       evHintEl.textContent = "";
     }

@@ -1,133 +1,117 @@
 import type maplibregl from "maplibre-gl";
-import { EV_LOW_POWER_KW, EV_SOURCE_ID } from "../../../shared/ev-chargers";
+import { EV_FLAG_NOT_IN_REGISTER, EV_LOW_POWER_KW } from "../../../shared/ev-chargers";
+import type { OverlayFeature } from "../../../shared/overlays";
+import { svgToImage, type OverlayStyle } from "../overlays/style";
 
-const BOLT_SRC = "ev-bolt";
-const BOLT_DIM_SRC = "ev-bolt-dim";
+const BOLT = "ev-bolt";
+const BOLT_DIM = "ev-bolt-dim";
+const BOLT_UNVERIFIED = "ev-bolt-unverified";
 
-function boltSvg(fill: string): string {
+function boltSvg(fill: string, ring: string, bolt = "#f8fafc"): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="11" fill="${fill}" stroke="#0f172a" stroke-width="1.2"/>
-    <path fill="#f8fafc" d="M13.2 4.5 6.8 13.2h4.1l-1.2 6.3 7.2-9.6h-4.2z"/>
+    <circle cx="12" cy="12" r="10.4" fill="${fill}" stroke="${ring}" stroke-width="1.8"/>
+    <path fill="${bolt}" d="M13.2 4.5 6.8 13.2h4.1l-1.2 6.3 7.2-9.6h-4.2z"/>
   </svg>`;
 }
 
-function svgToImage(svg: string, size: number): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image(size, size);
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  });
-}
+/** Teal: in a trusted source. Dark with an amber ring and bolt: Open Charge Map only, missing from the official register. */
+export const evChargerStyle: OverlayStyle = {
+  properties(f: OverlayFeature) {
+    const kw = typeof f.props.kw === "number" ? f.props.kw : null;
+    return { kw, unverified: f.flags?.includes(EV_FLAG_NOT_IN_REGISTER) ?? false };
+  },
 
-export async function registerEvIcons(map: maplibregl.Map): Promise<void> {
-  if (!map.hasImage(BOLT_SRC)) {
-    map.addImage(BOLT_SRC, await svgToImage(boltSvg("#14b8a6"), 32), { pixelRatio: 2 });
-  }
-  if (!map.hasImage(BOLT_DIM_SRC)) {
-    map.addImage(BOLT_DIM_SRC, await svgToImage(boltSvg("#5eead4"), 32), { pixelRatio: 2 });
-  }
-}
+  async add(map, sourceId, attribution) {
+    if (!map.hasImage(BOLT)) map.addImage(BOLT, await svgToImage(boltSvg("#14b8a6", "#0f172a"), 32), { pixelRatio: 2 });
+    if (!map.hasImage(BOLT_DIM)) map.addImage(BOLT_DIM, await svgToImage(boltSvg("#5eead4", "#0f172a"), 32), { pixelRatio: 2 });
+    if (!map.hasImage(BOLT_UNVERIFIED)) map.addImage(BOLT_UNVERIFIED, await svgToImage(boltSvg("#1e293b", "#fbbf24", "#fbbf24"), 32), { pixelRatio: 2 });
+    if (!map.getSource(sourceId)) {
+      map.addSource(sourceId, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 14,
+        clusterRadius: 42,
+        // Count trusted chargers per cluster, so a cluster of only unlisted ones is drawn amber.
+        clusterProperties: { trusted: ["+", ["case", ["get", "unverified"], 0, 1]] },
+        attribution,
+      });
+    }
+    const [selectedId, clusterId, countId, iconId] = this.layerIds(sourceId);
+    const lowPower: maplibregl.ExpressionSpecification = ["<", ["coalesce", ["get", "kw"], 99], EV_LOW_POWER_KW];
+    if (!map.getLayer(selectedId)) {
+      map.addLayer({
+        id: selectedId,
+        type: "circle",
+        source: sourceId,
+        filter: ["==", ["get", "fid"], ""],
+        paint: {
+          "circle-radius": 18,
+          "circle-color": "rgba(56, 189, 248, 0.22)",
+          "circle-stroke-color": "#38bdf8",
+          "circle-stroke-width": 2.5,
+        },
+      });
+    }
+    if (!map.getLayer(clusterId)) {
+      map.addLayer({
+        id: clusterId,
+        type: "circle",
+        source: sourceId,
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": [
+            "case",
+            ["==", ["get", "trusted"], 0],
+            "#92400e",
+            ["step", ["get", "point_count"], "#14b8a6", 10, "#0d9488", 40, "#0f766e"],
+          ],
+          "circle-radius": ["step", ["get", "point_count"], 16, 10, 20, 40, 26],
+          "circle-opacity": 0.86,
+          "circle-stroke-width": ["case", ["==", ["get", "trusted"], 0], 1.5, 1],
+          "circle-stroke-color": ["case", ["==", ["get", "trusted"], 0], "#fbbf24", "#042f2e"],
+        },
+      });
+    }
+    if (!map.getLayer(countId)) {
+      map.addLayer({
+        id: countId,
+        type: "symbol",
+        source: sourceId,
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["to-string", ["get", "point_count_abbreviated"]],
+          "text-size": 11,
+          "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+        },
+        paint: { "text-color": "#f0fdfa", "text-halo-color": "rgba(15, 23, 42, 0.7)", "text-halo-width": 1 },
+      });
+    }
+    if (!map.getLayer(iconId)) {
+      map.addLayer({
+        id: iconId,
+        type: "symbol",
+        source: sourceId,
+        filter: ["!", ["has", "point_count"]],
+        layout: {
+          "icon-image": ["case", ["get", "unverified"], BOLT_UNVERIFIED, lowPower, BOLT_DIM, BOLT],
+          "icon-size": 1.05,
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        paint: { "icon-opacity": ["case", lowPower, 0.55, 1] },
+      });
+    }
+  },
 
-export function evLayerIds(sourceId = EV_SOURCE_ID): string[] {
-  return [`${sourceId}-clusters`, `${sourceId}-cluster-count`, `${sourceId}-icons`];
-}
+  layerIds: (s) => [`${s}-selected`, `${s}-clusters`, `${s}-cluster-count`, `${s}-icons`],
+  clusterLayerIds: (s) => [`${s}-clusters`, `${s}-cluster-count`],
+  pointLayerIds: (s) => [`${s}-icons`],
 
-export function removeEvLayers(map: maplibregl.Map, sourceId = EV_SOURCE_ID): void {
-  for (const id of evLayerIds(sourceId)) {
-    if (map.getLayer(id)) map.removeLayer(id);
-  }
-  if (map.getSource(sourceId)) map.removeSource(sourceId);
-}
-
-export function addEvChargerSourceAndLayers(map: maplibregl.Map, sourceId = EV_SOURCE_ID): void {
-  if (!map.getSource(sourceId)) {
-    map.addSource(sourceId, {
-      type: "geojson",
-      data: { type: "FeatureCollection", features: [] },
-      promoteId: "id",
-      cluster: true,
-      clusterMaxZoom: 14,
-      clusterRadius: 42,
-      attribution:
-        'Charging data © <a href="https://openchargemap.org" target="_blank" rel="noopener">Open Charge Map</a> contributors',
-    });
-  }
-
-  const clusterId = `${sourceId}-clusters`;
-  const countId = `${sourceId}-cluster-count`;
-  const iconId = `${sourceId}-icons`;
-
-  if (!map.getLayer(clusterId)) {
-    map.addLayer({
-      id: clusterId,
-      type: "circle",
-      source: sourceId,
-      filter: ["has", "point_count"],
-      paint: {
-        "circle-color": [
-          "step",
-          ["get", "point_count"],
-          "#14b8a6",
-          10,
-          "#0d9488",
-          40,
-          "#0f766e",
-        ],
-        "circle-radius": ["step", ["get", "point_count"], 16, 10, 20, 40, 26],
-        "circle-opacity": 0.86,
-        "circle-stroke-width": 1,
-        "circle-stroke-color": "#042f2e",
-      },
-    });
-  }
-
-  if (!map.getLayer(countId)) {
-    map.addLayer({
-      id: countId,
-      type: "symbol",
-      source: sourceId,
-      filter: ["has", "point_count"],
-      layout: {
-        "text-field": ["to-string", ["get", "point_count_abbreviated"]],
-        "text-size": 11,
-        "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-        "text-allow-overlap": true,
-        "text-ignore-placement": true,
-      },
-      paint: {
-        "text-color": "#f0fdfa",
-        "text-halo-color": "rgba(15, 23, 42, 0.7)",
-        "text-halo-width": 1,
-      },
-    });
-  }
-
-  if (!map.getLayer(iconId)) {
-    map.addLayer({
-      id: iconId,
-      type: "symbol",
-      source: sourceId,
-      filter: ["!", ["has", "point_count"]],
-      layout: {
-        "icon-image": [
-          "case",
-          ["<", ["coalesce", ["get", "kw"], 99], EV_LOW_POWER_KW],
-          BOLT_DIM_SRC,
-          BOLT_SRC,
-        ],
-        "icon-size": 0.9,
-        "icon-allow-overlap": true,
-        "icon-ignore-placement": true,
-      },
-      paint: {
-        "icon-opacity": [
-          "case",
-          ["<", ["coalesce", ["get", "kw"], 99], EV_LOW_POWER_KW],
-          0.55,
-          1,
-        ],
-      },
-    });
-  }
-}
+  setSelected(map, sourceId, fid) {
+    const id = `${sourceId}-selected`;
+    if (map.getLayer(id)) map.setFilter(id, ["all", ["!", ["has", "point_count"]], ["==", ["get", "fid"], fid ?? ""]]);
+  },
+};

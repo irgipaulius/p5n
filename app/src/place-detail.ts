@@ -1,5 +1,6 @@
 import { attrIcon, typeIconSvg } from "@p5n/sdk";
 import PhotoSwipeLightbox from "photoswipe/lightbox";
+import { ICON_GMAPS, ICON_WAZE, actionLink, escapeHtml, fact, googleMapsUrl, wazeUrl } from "./detail-parts";
 import "photoswipe/style.css";
 
 interface AttributeDef {
@@ -70,9 +71,6 @@ export interface PlaceDetail {
   reviews?: Array<{ rating?: number | null; author?: string | null; created_at?: string | null; comment?: string | null }>;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 export const SHARE_ORIGIN = "https://park5night.hyperreader.eu";
 
@@ -85,13 +83,6 @@ export function parsePlaceIdFromPath(pathname = location.pathname): string | nul
   return m?.[1] ?? null;
 }
 
-function googleMapsUrl(lat: number, lng: number): string {
-  return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
-}
-
-function wazeUrl(lat: number, lng: number): string {
-  return `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`;
-}
 
 function detailActionsHtml(data: PlaceDetail): string {
   if (data.lat == null || data.lng == null) return "";
@@ -102,14 +93,8 @@ function detailActionsHtml(data: PlaceDetail): string {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
       <span>Share</span>
     </button>
-    <a class="detail-action" id="btn-gmaps" href="${escapeHtml(googleMapsUrl(lat, lng))}" target="_blank" rel="noopener noreferrer">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
-      <span>Google Maps</span>
-    </a>
-    <a class="detail-action" id="btn-waze" href="${escapeHtml(wazeUrl(lat, lng))}" target="_blank" rel="noopener noreferrer">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
-      <span>Waze</span>
-    </a>
+    ${actionLink("btn-gmaps", googleMapsUrl(lat, lng), "Google Maps", ICON_GMAPS)}
+    ${actionLink("btn-waze", wazeUrl(lat, lng), "Waze", ICON_WAZE)}
     <span class="detail-action-toast" id="share-toast" hidden>Link copied</span>
   </div>`;
 }
@@ -138,10 +123,6 @@ function starsHtml(rating: number | null | undefined): string {
   return `<span class="stars">${s}<span class="rating-num">${rating.toFixed(1)}</span></span>`;
 }
 
-function fact(icon: string, label: string, value: string): string {
-  if (!value) return "";
-  return `<div class="fact"><span class="fact-icon">${icon}</span><div><span class="fact-label">${escapeHtml(label)}</span><span class="fact-value">${escapeHtml(value)}</span></div></div>`;
-}
 
 function carouselHtml(photos: PlacePhoto[]): string {
   if (!photos.length) return "";

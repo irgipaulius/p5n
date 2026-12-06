@@ -1,15 +1,13 @@
 import maplibregl from "maplibre-gl";
 import type { Map as MaplibreMap, GeoJSONSource } from "maplibre-gl";
 import { geohash4Bbox } from "./geohash";
-import { evLayerIds } from "./layers/ev-chargers";
+import { OVERLAY_PREFIX } from "./overlays/style";
 
-
-function evLayersOn(map: MaplibreMap): string[] {
-  return evLayerIds().filter((id) => Boolean(map.getLayer(id)));
-}
-
-function evFeatureAt(map: MaplibreMap, point: maplibregl.PointLike): boolean {
-  const layers = evLayersOn(map);
+/** Overlay layers (EV chargers…) sit above spot pins and take their clicks first. */
+function overlayFeatureAt(map: MaplibreMap, point: maplibregl.PointLike): boolean {
+  const layers = (map.getStyle()?.layers ?? [])
+    .map((l) => l.id)
+    .filter((id) => id.startsWith(OVERLAY_PREFIX) && !id.endsWith("-selected"));
   return layers.length > 0 && map.queryRenderedFeatures(point, { layers }).length > 0;
 }
 
@@ -127,7 +125,7 @@ export function registerPinInteractions(
   handler: (pin: { id: string; lat: number; lng: number; t: number }) => void,
 ): void {
   map.on("click", (e) => {
-    if (evFeatureAt(map, e.point)) return;
+    if (overlayFeatureAt(map, e.point)) return;
     const layers = interactivePinLayerIds(map);
     if (layers.length === 0) return;
 
@@ -181,7 +179,7 @@ export function registerPinInteractions(
       map.getCanvas().style.cursor = "";
       return;
     }
-    const hit = evFeatureAt(map, e.point) || map.queryRenderedFeatures(e.point, { layers }).length > 0;
+    const hit = overlayFeatureAt(map, e.point) || map.queryRenderedFeatures(e.point, { layers }).length > 0;
     map.getCanvas().style.cursor = hit ? "pointer" : "";
   });
 }

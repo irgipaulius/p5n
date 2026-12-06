@@ -1119,49 +1119,28 @@ html, body, #app {
   pointer-events: none;
 }
 
-.ev-pop {
+/* Map overlay cards (EV chargers): same card as spots, plus a source note. */
+.overlay-note {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
   font-size: 13px;
   line-height: 1.4;
-  color: #e2e8f0;
 }
 
-.ev-pop-title {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 14px;
-  color: #f8fafc;
+.overlay-note-warn {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
 }
 
-.ev-pop-row {
-  color: #cbd5e1;
-}
-
-.ev-pop-link {
-  display: inline-block;
-  margin-top: 6px;
-  color: #5eead4;
-}
-
-.maplibregl-popup.ev-pop-popup .maplibregl-popup-content,
-.maplibregl-popup .ev-pop {
-  /* popup is mounted inside default MapLibre chrome */
-}
-
-.maplibregl-popup-content:has(.ev-pop) {
-  background: rgba(15, 23, 42, 0.94);
-  color: #e2e8f0;
+.overlay-note-ok {
+  background: rgba(20, 184, 166, 0.1);
   border: 1px solid rgba(20, 184, 166, 0.3);
-  border-radius: 10px;
-  padding: 10px 12px 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: #99f6e4;
 }
 
-.maplibregl-popup-content:has(.ev-pop) .maplibregl-popup-close-button {
-  color: #94a3b8;
-  font-size: 16px;
-}
-
-.maplibregl-popup-anchor-bottom .maplibregl-popup-tip:has(+ .maplibregl-popup-content:has(.ev-pop)),
-.maplibregl-popup:has(.ev-pop) .maplibregl-popup-tip {
-  border-top-color: rgba(15, 23, 42, 0.94);
+.overlay-attribution {
+  margin: 0 0 4px;
+  font-size: 11px;
 }
