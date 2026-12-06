@@ -22,7 +22,7 @@
     "db:local": "wrangler d1 migrations apply p5n --local",
     "db:remote": "wrangler d1 migrations apply p5n --remote",
     "db:reset": "rm -rf .wrangler/state/v3/d1 && npm run db:local",
-    "test": "node --test --experimental-strip-types --import ./scripts/ts-register.mjs src/ev-chargers.test.ts src/mcp.test.ts sdk/src/ev-chargers.test.ts",
+    "test": "node --test --experimental-transform-types --import ./scripts/ts-register.mjs src/ev-chargers.test.ts src/mcp.test.ts src/robots.test.ts sdk/src/ev-chargers.test.ts",
     "typecheck": "tsc --noEmit && npm run typecheck -w @p5n/sdk --if-present"
   },
   "devDependencies": {

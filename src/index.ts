@@ -5,6 +5,7 @@
 import { handleDbExportDownload } from "./db-export";
 import { handleEvTileRequest } from "./ev-chargers";
 import { MCP_PATH, handleMcpRequest } from "./mcp";
+import { robotsTxtResponse, withNoIndex } from "./robots";
 import { queryViewportPinsFromR2 } from "./tiles-viewport-pins";
 import type { Env } from "./types";
 
@@ -12,8 +13,19 @@ const COGS_API = "https://p5n-api.hyperreader.eu";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return withNoIndex(await route(request, env, ctx));
+  },
+
+  async scheduled(): Promise<void> {
+    /* no cron in Phase 1 */
+  },
+} satisfies ExportedHandler<Env>;
+
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
+
+    if (pathname === "/robots.txt") return robotsTxtResponse();
 
     if (
       pathname.startsWith("/assets/") ||
@@ -128,12 +140,7 @@ export default {
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
     return json({ error: "not found" }, 404);
-  },
-
-  async scheduled(): Promise<void> {
-    /* no cron in Phase 1 */
-  },
-} satisfies ExportedHandler<Env>;
+}
 
 async function readManifest(env: Env): Promise<Record<string, unknown> | null> {
   if (!env.TILES) return null;
