@@ -27,6 +27,7 @@ import (
 	"github.com/irgipaulius/p5n/backend/internal/api"
 	"github.com/irgipaulius/p5n/backend/internal/bake"
 	"github.com/irgipaulius/p5n/backend/internal/db"
+	"github.com/irgipaulius/p5n/backend/internal/overlays"
 	"github.com/irgipaulius/p5n/backend/internal/scraper"
 	"github.com/irgipaulius/p5n/backend/internal/store"
 	_ "modernc.org/sqlite"
@@ -224,6 +225,7 @@ func serve(ctx context.Context, envFile string) error {
 	defer cancel()
 	(&scraper.Runner{Store: writer}).Start(scrapeCtx)
 	go bakeEvery(scrapeCtx, writer, pools.Reader, r2c)
+	go overlaysEvery(scrapeCtx, r2c)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -242,6 +244,40 @@ func serve(ctx context.Context, envFile string) error {
 	shutdown, done := context.WithTimeout(context.Background(), 8*time.Second)
 	defer done()
 	return srv.Shutdown(shutdown)
+}
+
+// overlaysEvery keeps the map overlay snapshots in R2 fresh. It checks hourly;
+// each source rebuilds only when its manifest is older than the source's MaxAge.
+func overlaysEvery(ctx context.Context, r2c *r2.Client) {
+	const every = time.Hour
+	jobs.Expect("overlays", every)
+	run := func() {
+		if r2c == nil {
+			jobs.Report("overlays", fmt.Errorf("R2 credentials are not set"))
+			return
+		}
+		err := overlays.RefreshDue(ctx, r2c, overlays.Registry, time.Now)
+		if err != nil {
+			log.Printf("overlays: %v", err)
+		}
+		jobs.Report("overlays", err)
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(2 * time.Minute):
+	}
+	run()
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			run()
+		}
+	}
 }
 
 // bakeEvery rebuilds the R2 PMTiles cache when the place count has changed.

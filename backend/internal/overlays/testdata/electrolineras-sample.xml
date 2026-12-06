@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?><d2:payload xmlns:d2="http://datex2.eu/schema/3/d2Payload" xmlns:com="http://datex2.eu/schema/3/common" xmlns:loc="http://datex2.eu/schema/3/locationReferencing" xmlns:egi="http://datex2.eu/schema/3/energyInfrastructure" xmlns:fac="http://datex2.eu/schema/3/facilities" xmlns:locx="http://datex2.eu/schema/3/locationExtension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<egi:energyInfrastructureTable id="ELECTROLINERAS" version="20261206">
+<egi:energyInfrastructureSite id="2024001845" version="">
+  <fac:name><com:values><com:value lang="es">E-SE-AlcalaDeGuadaira-001</com:value></com:values></fac:name>
+  <fac:lastUpdated>2025-04-07T08:13:10.000+02:00</fac:lastUpdated>
+  <fac:operatingHours xsi:type="fac:OperatingHoursSpecification" id="Horario habitual" version="">
+    <fac:label>Martes (09:00 - 21:30) Lunes (09:00 - 21:30) Viernes (09:00 - 21:30) Miercoles (09:00 - 21:30) Jueves (09:00 - 21:30) </fac:label>
+  </fac:operatingHours>
+  <fac:locationReference xsi:type="loc:PointLocation">
+    <loc:_locationReferenceExtension><loc:facilityLocation><locx:address>
+      <locx:postcode>41500</locx:postcode>
+      <locx:addressLine order="1"><locx:type>generalTextLine</locx:type><locx:text><com:values><com:value lang="es">Dirección: Duquesa De Talavera,56</com:value></com:values></locx:text></locx:addressLine>
+      <locx:addressLine order="2"><locx:type>generalTextLine</locx:type><locx:text><com:values><com:value lang="es">Municipio: Alcalá de Guadaíra</com:value></com:values></locx:text></locx:addressLine>
+      <locx:addressLine order="3"><locx:type>generalTextLine</locx:type><locx:text><com:values><com:value lang="es">Provincia: Sevilla</com:value></com:values></locx:text></locx:addressLine>
+    </locx:address></loc:facilityLocation></loc:_locationReferenceExtension>
+    <loc:coordinatesForDisplay><loc:latitude>37.33838</loc:latitude><loc:longitude>-5.8509</loc:longitude></loc:coordinatesForDisplay>
+  </fac:locationReference>
+  <fac:operator xsi:type="fac:OrganisationSpecification" id="ES*IBD" version=""><fac:name><com:values><com:value lang="es">IBERDROLA CLIENTES S.A.U</com:value></com:values></fac:name></fac:operator>
+  <egi:energyInfrastructureStation id="2024001845_1" version="">
+    <egi:authenticationAndIdentificationMethods>rfid</egi:authenticationAndIdentificationMethods>
+    <egi:authenticationAndIdentificationMethods>apps</egi:authenticationAndIdentificationMethods>
+    <egi:refillPoint xsi:type="egi:ElectricChargingPoint" id="P1" version="">
+      <fac:name><com:values><com:value lang="es">ES*IBD*E231889</com:value></com:values></fac:name>
+      <egi:connector><egi:connectorType>iec62196T2</egi:connectorType><egi:connectorFormat>socket</egi:connectorFormat><egi:maxPowerAtSocket>22000.0</egi:maxPowerAtSocket></egi:connector>
+    </egi:refillPoint>
+    <egi:refillPoint xsi:type="egi:ElectricChargingPoint" id="P2" version="">
+      <egi:connector><egi:connectorType>iec62196T2</egi:connectorType><egi:connectorFormat>socket</egi:connectorFormat><egi:maxPowerAtSocket>7400.0</egi:maxPowerAtSocket></egi:connector>
+    </egi:refillPoint>
+  </egi:energyInfrastructureStation>
+</egi:energyInfrastructureSite>
+<egi:energyInfrastructureSite id="2024009999" version="">
+  <fac:name><com:values><com:value lang="es">Hiper Norte</com:value></com:values></fac:name>
+  <fac:lastUpdated>2026-11-30T10:00:00.000+01:00</fac:lastUpdated>
+  <fac:operatingHours xsi:type="fac:OperatingHoursSpecification" id="h" version="">
+    <fac:label>Domingo (00:00 - 23:59) Lunes (00:00 - 23:59) Martes (00:00 - 23:59) Miercoles (00:00 - 23:59) Jueves (00:00 - 23:59) Viernes (00:00 - 23:59) Sabado (00:00 - 23:59) </fac:label>
+  </fac:operatingHours>
+  <fac:locationReference xsi:type="loc:PointLocation">
+    <loc:coordinatesForDisplay><loc:latitude>40.4168</loc:latitude><loc:longitude>-3.7038</loc:longitude></loc:coordinatesForDisplay>
+  </fac:locationReference>
+  <fac:operator xsi:type="fac:OrganisationSpecification" id="ES*ZUN" version=""><fac:name><com:values><com:value lang="es">(ZUNDER) Grupo Easycharger SA</com:value></com:values></fac:name></fac:operator>
+  <egi:energyInfrastructureStation id="s" version="">
+    <egi:authenticationAndIdentificationMethods>creditCard</egi:authenticationAndIdentificationMethods>
+    <egi:authenticationAndIdentificationMethods>debitCard</egi:authenticationAndIdentificationMethods>
+    <egi:refillPoint xsi:type="egi:ElectricChargingPoint" id="P3" version="">
+      <egi:connector><egi:connectorType>iec62196T2COMBO</egi:connectorType><egi:connectorFormat>cableMode3</egi:connectorFormat><egi:maxPowerAtSocket>150000.0</egi:maxPowerAtSocket></egi:connector>
+      <egi:connector><egi:connectorType>iec62196T2</egi:connectorType><egi:connectorFormat>cableMode3</egi:connectorFormat><egi:maxPowerAtSocket>43000.0</egi:maxPowerAtSocket></egi:connector>
+    </egi:refillPoint>
+  </egi:energyInfrastructureStation>
+</egi:energyInfrastructureSite>
+<egi:energyInfrastructureSite id="2024000001" version="">
+  <fac:name><com:values><com:value lang="es">DC only</com:value></com:values></fac:name>
+  <fac:locationReference xsi:type="loc:PointLocation">
+    <loc:coordinatesForDisplay><loc:latitude>41.0</loc:latitude><loc:longitude>-4.0</loc:longitude></loc:coordinatesForDisplay>
+  </fac:locationReference>
+  <egi:energyInfrastructureStation id="s" version="">
+    <egi:refillPoint xsi:type="egi:ElectricChargingPoint" id="P4" version="">
+      <egi:connector><egi:connectorType>iec62196T2COMBO</egi:connectorType><egi:maxPowerAtSocket>50000.0</egi:maxPowerAtSocket></egi:connector>
+    </egi:refillPoint>
+  </egi:energyInfrastructureStation>
+</egi:energyInfrastructureSite>
+</egi:energyInfrastructureTable>
+</d2:payload>
