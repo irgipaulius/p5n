@@ -32,6 +32,11 @@ describe("noindex", () => {
     }
   });
 
+  it("sets the header on static assets too, which Cloudflare serves without running the Worker", () => {
+    const headers = readFileSync(new URL("../app/public/_headers", import.meta.url), "utf8");
+    assert.match(headers, /^\/\*\n  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet\n/);
+  });
+
   it("marks the HTML page noindex and has no social preview or sitemap tags", () => {
     const html = readFileSync(new URL("../app/index.html", import.meta.url), "utf8");
     assert.match(html, /<meta name="robots" content="noindex,nofollow"/);
