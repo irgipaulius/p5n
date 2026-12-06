@@ -213,8 +213,18 @@ describe("get_spot shaping", () => {
 
 describe("EV tiles and geocode shaping", () => {
   it("keeps the tile count bounded", () => {
-    assert.ok(evTilesFor(bboxAround(48.137, 11.575, 20)).length <= 9);
-    assert.equal(evTilesFor(bboxAround(48.137, 11.575, 1))[0].z, 13);
+    assert.ok(evTilesFor(bboxAround(48.137, 11.575, 20)).tiles.length <= 16);
+    assert.equal(evTilesFor(bboxAround(48.137, 11.575, 1)).tiles[0].z, 13);
+  });
+  it("covers a full 20 km radius in Spain without dropping tiles (Tarifa to Algeciras)", () => {
+    const { tiles, truncated } = evTilesFor(bboxAround(36.0129, -5.605, 20));
+    assert.equal(truncated, false);
+    assert.ok(tiles.some((t) => t.x === 992 && t.z === 11), "the tile holding Algeciras is searched");
+  });
+  it("keeps the tiles nearest the centre when the area is too big", () => {
+    const { tiles, truncated } = evTilesFor(bboxAround(69.65, 18.96, 20));
+    assert.equal(truncated, true);
+    assert.equal(tiles.length, 16);
   });
   it("shapes Photon features", () => {
     const p = shapePhoton({

@@ -4,7 +4,7 @@
  * Upstream responses are cached in the Cloudflare Cache API only — MCP writes nothing to D1, R2 or KV.
  */
 import { EV_FLAG_NOT_IN_REGISTER, EV_LAYER_ID, EV_SOURCE_ES_OFFICIAL, EV_SOURCE_LABELS } from "../shared/ev-chargers";
-import { tilesForBbox, type OverlayFeature } from "../shared/overlays";
+import { tileToBbox, tilesForBbox, type OverlayFeature, type TileCoord } from "../shared/overlays";
 import {
   AMENITIES,
   AMENITY_KEYS,
@@ -456,15 +456,22 @@ const EV_LAYER = LAYERS[EV_LAYER_ID];
 
 /**
  * Pick the deepest EV tile zoom whose tiles over the box stay within maxTiles.
- * A cold tile costs about 4 subrequests (cache read, R2 chunk, OCM, cache write),
- * so 9 tiles stay well under the Workers free-plan limit of 50.
+ * A cold tile costs 3 of the free plan's 50 subrequests (cache read, Open Charge Map,
+ * cache write), so at most 16 tiles. If even the coarsest zoom needs more (far north),
+ * keep the tiles nearest the centre and say so.
  */
-export function evTilesFor(bbox: Bbox, maxTiles = 9) {
+export function evTilesFor(bbox: Bbox, maxTiles = 16): { tiles: TileCoord[]; truncated: boolean } {
   for (let z = EV_LAYER.maxTileZoom; z >= EV_LAYER.minZoom; z--) {
     const tiles = tilesForBbox(bbox, z);
-    if (tiles.length <= maxTiles) return tiles;
+    if (tiles.length <= maxTiles) return { tiles, truncated: false };
   }
-  return tilesForBbox(bbox, EV_LAYER.minZoom).slice(0, maxTiles);
+  const tiles = tilesForBbox(bbox, EV_LAYER.minZoom);
+  const mid = { lat: (bbox.north + bbox.south) / 2, lng: (bbox.east + bbox.west) / 2 };
+  const d = (t: TileCoord) => {
+    const b = tileToBbox(t);
+    return haversineKm(mid.lat, mid.lng, (b.north + b.south) / 2, (b.east + b.west) / 2);
+  };
+  return { tiles: tiles.sort((a, b) => d(a) - d(b)).slice(0, maxTiles), truncated: true };
 }
 
 function num0(v: unknown): number | null {
@@ -527,7 +534,7 @@ export const findEvChargers: ToolDef = {
     }
     const minKw = num(args, "min_kw", { min: 0, max: 400, def: 0 })!;
     const limit = num(args, "limit", { min: 1, max: LIMITS.evLimitMax, def: LIMITS.evLimitDefault, int: true })!;
-    const tiles = evTilesFor(area.bbox);
+    const { tiles, truncated } = evTilesFor(area.bbox);
     const results = await Promise.all(tiles.map((t) => overlayTile(EV_LAYER, t, tc.env, tc.ctx, tc.origin)));
     if (results.every((r) => Object.values(r.payload.sources).every((s) => s === "error"))) {
       throw new Error("charger lookup failed — try again");
@@ -553,6 +560,7 @@ export const findEvChargers: ToolDef = {
     rows.sort((a, b) => a.distance - b.distance);
     const notes: string[] = [];
     if (capped) notes.push("Dense area: some tiles hit the 500-charger cap. Use a smaller radius for a complete list.");
+    if (truncated) notes.push("Large area at this latitude: only the part nearest the centre was searched. Use a smaller radius.");
     if (failed.size) notes.push(`Unavailable right now: ${[...failed].map((s) => EV_SOURCE_LABELS[s] ?? s).join(", ")}.`);
     return {
       matched: rows.length,
