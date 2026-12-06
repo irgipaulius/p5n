@@ -42,6 +42,10 @@ npm run tiles:all
 # upload out/pins-v*.pmtiles + manifest.json to R2 (see tiles/bake.mjs output)
 ```
 
+## MCP server for agents
+
+The map Worker also serves a read-only MCP server at `/mcp` (spot search, details, EV chargers, geocoding). See [docs/mcp.md](docs/mcp.md).
+
 ## API (geo-indexed DB)
 
 | Endpoint | Tier | Description |
