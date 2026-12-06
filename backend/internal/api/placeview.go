@@ -13,40 +13,14 @@ var typeLabels = map[int]string{
 	16: "Service only", 17: "Dump station",
 }
 
-var attributeDefs = []map[string]any{
-	{"bit_index": 0, "column_name": "attrs0", "key": "wifi", "label": "WiFi"},
-	{"bit_index": 1, "column_name": "attrs0", "key": "douche", "label": "Shower"},
-	{"bit_index": 2, "column_name": "attrs0", "key": "electricite", "label": "Electricity"},
-	{"bit_index": 3, "column_name": "attrs0", "key": "animaux", "label": "Pets allowed"},
-	{"bit_index": 4, "column_name": "attrs0", "key": "eau", "label": "Water"},
-	{"bit_index": 5, "column_name": "attrs0", "key": "baignade", "label": "Swimming"},
-	{"bit_index": 6, "column_name": "attrs0", "key": "poubelle", "label": "Rubbish bin"},
-	{"bit_index": 7, "column_name": "attrs0", "key": "wc", "label": "Toilet"},
-	{"bit_index": 8, "column_name": "attrs0", "key": "parking", "label": "Parking"},
-	{"bit_index": 9, "column_name": "attrs0", "key": "piscine", "label": "Pool"},
-	{"bit_index": 10, "column_name": "attrs0", "key": "laverie", "label": "Laundry"},
-	{"bit_index": 11, "column_name": "attrs0", "key": "gaz", "label": "Gas"},
-	{"bit_index": 12, "column_name": "attrs0", "key": "donnees", "label": "Mobile data"},
-	{"bit_index": 13, "column_name": "attrs0", "key": "acces_handi", "label": "Accessible"},
-	{"bit_index": 14, "column_name": "attrs0", "key": "bbq", "label": "BBQ"},
-	{"bit_index": 15, "column_name": "attrs0", "key": "poussette", "label": "Stroller OK"},
-	{"bit_index": 16, "column_name": "attrs1", "key": "sport", "label": "Sports"},
-	{"bit_index": 17, "column_name": "attrs1", "key": "jeux", "label": "Playground"},
-	{"bit_index": 18, "column_name": "attrs1", "key": "restaurant", "label": "Restaurant"},
-	{"bit_index": 19, "column_name": "attrs1", "key": "boulangerie", "label": "Bakery"},
-	{"bit_index": 20, "column_name": "attrs1", "key": "supermarche", "label": "Supermarket"},
-	{"bit_index": 21, "column_name": "attrs1", "key": "pharmacie", "label": "Pharmacy"},
-	{"bit_index": 22, "column_name": "attrs1", "key": "laverie_auto", "label": "Car wash"},
-	{"bit_index": 23, "column_name": "attrs1", "key": "piste", "label": "Track/trail"},
-	{"bit_index": 24, "column_name": "attrs1", "key": "peche", "label": "Fishing"},
-	{"bit_index": 25, "column_name": "attrs1", "key": "velo", "label": "Cycling"},
-	{"bit_index": 26, "column_name": "attrs1", "key": "ski", "label": "Ski"},
-	{"bit_index": 27, "column_name": "attrs1", "key": "plongee", "label": "Diving"},
-	{"bit_index": 28, "column_name": "attrs1", "key": "location", "label": "Rental"},
-	{"bit_index": 29, "column_name": "attrs1", "key": "visite", "label": "Visit/tour"},
-	{"bit_index": 30, "column_name": "attrs1", "key": "camping", "label": "Camping"},
-	{"bit_index": 31, "column_name": "attrs1", "key": "naturiste", "label": "Naturist"},
-}
+// attributeDefs is what the map's facility filter and detail panel read. All bits are in attrs0.
+var attributeDefs = func() []map[string]any {
+	out := make([]map[string]any, 0, len(store.Amenities))
+	for _, a := range store.Amenities {
+		out = append(out, map[string]any{"bit_index": a.Bit, "column_name": "attrs0", "key": a.Key, "label": a.Label})
+	}
+	return out
+}()
 
 func placeView(p store.FullPlace) map[string]any {
 	t := store.TypeToInt(p.Type)

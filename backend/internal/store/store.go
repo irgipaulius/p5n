@@ -23,6 +23,9 @@ type Place struct {
 	Name    string   `json:"name,omitempty"`
 	City    string   `json:"city,omitempty"`
 	Country string   `json:"country,omitempty"`
+	// Attrs0 is the amenity bitmask (see Amenities); PhotoCount feeds has_photos.
+	Attrs0     int `json:"-"`
+	PhotoCount int `json:"-"`
 }
 
 type Cursor struct {
@@ -263,15 +266,16 @@ func (s *Store) Upsert(ctx context.Context, p Place, raw string) (bool, error) {
 	}
 	fresh := err == sql.ErrNoRows
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO places (place_id, lat, lng, geohash6, type, rating, review_count, name, city, country, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO places (place_id, lat, lng, geohash6, type, rating, review_count, name, city, country, attrs0, attrs1, photo_count, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		ON CONFLICT(place_id) DO UPDATE SET
 		  lat = excluded.lat, lng = excluded.lng, geohash6 = excluded.geohash6,
 		  type = excluded.type, rating = excluded.rating, review_count = excluded.review_count,
 		  name = excluded.name, city = excluded.city, country = excluded.country,
+		  attrs0 = excluded.attrs0, attrs1 = 0, photo_count = excluded.photo_count,
 		  updated_at = excluded.updated_at`,
 		p.ID, p.Lat, p.Lng, geohash(p.Lat, p.Lng, 6), p.Type, p.Rating, p.Reviews,
-		nullStr(p.Name), nullStr(p.City), nullStr(p.Country), time.Now().UTC().Format(time.RFC3339))
+		nullStr(p.Name), nullStr(p.City), nullStr(p.Country), p.Attrs0, p.PhotoCount, time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return false, err
 	}

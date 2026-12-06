@@ -195,6 +195,7 @@ func mapPlace(row map[string]any) (store.Place, string) {
 		ID: id, Lat: lat, Lng: lng, Type: typ, Rating: rating,
 		Reviews: int(num(row["nb_commentaires"])),
 		Name:    name, City: city, Country: country,
+		Attrs0: store.AmenityBits(row), PhotoCount: store.PhotoCount(row),
 	}, string(raw)
 }
 
