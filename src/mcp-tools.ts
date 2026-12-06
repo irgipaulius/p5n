@@ -1,9 +1,10 @@
 /**
  * Read-only MCP tools over the p5n data: spot search and detail (CoGS backend),
- * Type 2 EV chargers (the /api/ev/tiles route and its edge cache), and place-name lookup (Photon).
- * Upstream responses are cached in the Cloudflare Cache API only — nothing is written to D1, R2 or KV.
+ * Type 2 EV chargers (the ev-chargers overlay layer and its edge cache), and place-name lookup (Photon).
+ * Upstream responses are cached in the Cloudflare Cache API only — MCP writes nothing to D1, R2 or KV.
  */
-import { EV_MAX_TILE_ZOOM, EV_MIN_ZOOM, EV_USAGE_LABELS, evPoiUrl, evTilePath, tilesForBbox, type EvTileResponse } from "../shared/ev-chargers";
+import { EV_FLAG_NOT_IN_REGISTER, EV_LAYER_ID, EV_SOURCE_ES_OFFICIAL, EV_SOURCE_LABELS } from "../shared/ev-chargers";
+import { tilesForBbox, type OverlayFeature } from "../shared/overlays";
 import {
   AMENITIES,
   AMENITY_KEYS,
@@ -25,7 +26,8 @@ import {
   typeLabelForCode,
   type Bbox,
 } from "../shared/mcp-catalog";
-import { handleEvTileRequest } from "./ev-chargers";
+import { overlayTile } from "./overlays/engine";
+import { LAYERS } from "./overlays/layers";
 import type { Env } from "./types";
 
 export type ToolContext = { env: Env; ctx: ExecutionContext; origin: string; apiBase: string };
@@ -450,22 +452,62 @@ export const getSpot: ToolDef = {
   },
 };
 
-/** Pick the deepest EV tile zoom whose tiles over the box stay within maxTiles. */
-export function evTilesFor(bbox: Bbox, maxTiles = 16) {
-  for (let z = EV_MAX_TILE_ZOOM; z >= EV_MIN_ZOOM; z--) {
+const EV_LAYER = LAYERS[EV_LAYER_ID];
+
+/**
+ * Pick the deepest EV tile zoom whose tiles over the box stay within maxTiles.
+ * A cold tile costs about 4 subrequests (cache read, R2 chunk, OCM, cache write),
+ * so 9 tiles stay well under the Workers free-plan limit of 50.
+ */
+export function evTilesFor(bbox: Bbox, maxTiles = 9) {
+  for (let z = EV_LAYER.maxTileZoom; z >= EV_LAYER.minZoom; z--) {
     const tiles = tilesForBbox(bbox, z);
     if (tiles.length <= maxTiles) return tiles;
   }
-  return tilesForBbox(bbox, EV_MIN_ZOOM).slice(0, maxTiles);
+  return tilesForBbox(bbox, EV_LAYER.minZoom).slice(0, maxTiles);
+}
+
+function num0(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** MCP row for one merged charger. */
+export function shapeCharger(f: OverlayFeature, distanceKm: number) {
+  const p = f.props;
+  const official = f.source === EV_SOURCE_ES_OFFICIAL;
+  const sourceUrl = f.url ?? f.also?.find((a) => a.url)?.url ?? null;
+  return {
+    id: f.id,
+    title: f.title,
+    operator: typeof p.operator === "string" ? p.operator : null,
+    kw: num0(p.kw),
+    connectors: num0(p.connectors),
+    access: typeof p.access === "string" ? p.access : "Public",
+    ...(typeof p.hours === "string" ? { hours: p.hours } : {}),
+    ...(Array.isArray(p.pay) ? { pay: p.pay } : {}),
+    ...(typeof p.address === "string" ? { address: p.address } : {}),
+    distance_km: round(distanceKm, 1),
+    lat: round(f.lat, 5),
+    lng: round(f.lng, 5),
+    source: EV_SOURCE_LABELS[f.source] ?? f.source,
+    in_official_register: official ? true : f.flags?.includes(EV_FLAG_NOT_IN_REGISTER) ? false : null,
+    last_verified: f.updated,
+    maps_url: googleMapsUrl(f.lat, f.lng),
+    source_url: sourceUrl,
+    ...(f.also?.length ? { also_on: f.also.map((a) => ({ source: EV_SOURCE_LABELS[a.source] ?? a.source, url: a.url })) } : {}),
+  };
 }
 
 export const findEvChargers: ToolDef = {
   name: "find_ev_chargers",
   title: "Find public Type 2 EV chargers",
   description:
-    "Public EV charging points with a Type 2 connector (AC, the common European plug) from Open Charge Map — private and unknown-access chargers are excluded. " +
+    "Public EV charging points with a Type 2 connector (AC, the common European plug); private and unknown-access chargers are excluded. " +
+    "In Spain the official register (DGT/MITECO, refreshed daily) is primary and Open Charge Map fills gaps; elsewhere Open Charge Map. " +
     `Give lat+lng with radius_km (default ${LIMITS.evRadiusKmDefault}, max ${LIMITS.evRadiusKmMax}) or a small bbox; pass a spot's lat/lng to find chargers near it. ` +
-    "Each result has title, operator, kw (max power), connectors, access, distance_km, url (Open Charge Map page) and maps_url. Sorted by distance.",
+    "Each result has title, operator, kw (max Type 2 power), connectors, access, hours/pay when known, distance_km, source, " +
+    "in_official_register (true, false = Spain's register does not list it, null = no register for that country), last_verified (YYYY-MM-DD), " +
+    "maps_url (Google Maps at the exact point) and source_url (the exact pin at the source, null when the register has no public page). Sorted by distance.",
   inputSchema: {
     type: "object",
     properties: {
@@ -486,48 +528,38 @@ export const findEvChargers: ToolDef = {
     const minKw = num(args, "min_kw", { min: 0, max: 400, def: 0 })!;
     const limit = num(args, "limit", { min: 1, max: LIMITS.evLimitMax, def: LIMITS.evLimitDefault, int: true })!;
     const tiles = evTilesFor(area.bbox);
-    const responses = await Promise.all(
-      tiles.map(async (t) => {
-        const resp = await handleEvTileRequest(new Request(`${tc.origin}${evTilePath(t)}`), tc.env, tc.ctx);
-        if (!resp.ok) throw new Error(resp.status === 503 ? "EV chargers are not configured" : "charger lookup failed — try again");
-        return (await resp.json()) as EvTileResponse;
-      }),
-    );
-    const seen = new Set<number>();
-    const rows: Array<{ c: EvTileResponse["chargers"][number]; distance: number }> = [];
+    const results = await Promise.all(tiles.map((t) => overlayTile(EV_LAYER, t, tc.env, tc.ctx, tc.origin)));
+    if (results.every((r) => Object.values(r.payload.sources).every((s) => s === "error"))) {
+      throw new Error("charger lookup failed — try again");
+    }
+    const seen = new Set<string>();
+    const rows: Array<{ f: OverlayFeature; distance: number }> = [];
     let capped = false;
-    for (const r of responses) {
-      capped ||= r.capped;
-      for (const c of r.chargers) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        if (!inBbox(c.lat, c.lng, area.bbox)) continue;
-        if (minKw && (c.kw == null || c.kw < minKw)) continue;
-        const distance = haversineKm(area.lat, area.lng, c.lat, c.lng);
+    const failed = new Set<string>();
+    for (const { payload } of results) {
+      capped ||= payload.capped;
+      for (const [src, st] of Object.entries(payload.sources)) if (st === "error") failed.add(src);
+      for (const f of payload.features) {
+        if (seen.has(f.id)) continue;
+        seen.add(f.id);
+        if (!inBbox(f.lat, f.lng, area.bbox)) continue;
+        const kw = num0(f.props.kw);
+        if (minKw && (kw == null || kw < minKw)) continue;
+        const distance = haversineKm(area.lat, area.lng, f.lat, f.lng);
         if (area.kind === "circle" && distance > area.radiusKm) continue;
-        rows.push({ c, distance });
+        rows.push({ f, distance });
       }
     }
     rows.sort((a, b) => a.distance - b.distance);
-    const chargers = rows.slice(0, limit).map(({ c, distance }) => ({
-      id: c.id,
-      title: c.title,
-      operator: c.operator,
-      kw: c.kw,
-      connectors: c.connectors,
-      access: EV_USAGE_LABELS[c.usage] ?? "Public",
-      distance_km: round(distance, 1),
-      lat: round(c.lat, 5),
-      lng: round(c.lng, 5),
-      url: evPoiUrl(c.id),
-      maps_url: googleMapsUrl(c.lat, c.lng),
-    }));
+    const notes: string[] = [];
+    if (capped) notes.push("Dense area: some tiles hit the 500-charger cap. Use a smaller radius for a complete list.");
+    if (failed.size) notes.push(`Unavailable right now: ${[...failed].map((s) => EV_SOURCE_LABELS[s] ?? s).join(", ")}.`);
     return {
       matched: rows.length,
-      returned: chargers.length,
-      ...(capped ? { note: "Dense area: some tiles hit the 500-charger cap. Use a smaller radius for a complete list." } : {}),
-      chargers,
-      attribution: "Open Charge Map (CC BY 4.0)",
+      returned: Math.min(rows.length, limit),
+      ...(notes.length ? { note: notes.join(" ") } : {}),
+      chargers: rows.slice(0, limit).map(({ f, distance }) => shapeCharger(f, distance)),
+      attribution: "Spain: DGT/MITECO official register (CC BY). Elsewhere and gaps: Open Charge Map (CC BY 4.0).",
     };
   },
 };

@@ -158,3 +158,21 @@ export function ocmBoundingBoxParam(bbox: EvBbox): string {
 export function evPoiUrl(id: number): string {
   return `https://openchargemap.org/site/poi/details/${id}`;
 }
+
+export const EV_LAYER_ID = "ev-chargers";
+
+/** Source ids used in OverlayFeature.source. */
+export const EV_SOURCE_ES_OFFICIAL = "es-official-chargers";
+export const EV_SOURCE_OCM = "ocm";
+
+export const EV_SOURCE_LABELS: Record<string, string> = {
+  [EV_SOURCE_ES_OFFICIAL]: "Spain's official register (DGT/MITECO)",
+  [EV_SOURCE_OCM]: "Open Charge Map",
+};
+
+export const EV_FLAG_NOT_IN_REGISTER = "not-in-register";
+
+/** Exact pin on the Open Charge Map map. */
+export function ocmPinUrl(id: number | string): string {
+  return `https://map.openchargemap.io/?id=${encodeURIComponent(String(id))}`;
+}

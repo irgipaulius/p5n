@@ -1,0 +1,20 @@
+[
+  {"ID": 205154, "UsageTypeID": 4, "StatusTypeID": 50, "DateLastVerified": "2023-05-02T10:00:00Z",
+   "AddressInfo": {"Title": "Mercadona Alcalá de Guadaíra", "AddressLine1": "Calle Duquesa de Talavera", "Town": "Alcalá de Guadaíra", "Latitude": 37.33874245447035, "Longitude": -5.851109997316257, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22, "Quantity": 4}]},
+  {"ID": 213037, "UsageTypeID": 5, "StatusTypeID": 50, "DateLastVerified": "2022-09-14T08:00:00Z",
+   "AddressInfo": {"Title": "E.S. Zacatín", "Town": "Alcalá de Guadaíra", "Latitude": 37.35225702253645, "Longitude": -5.846770584155763, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22, "Quantity": 2}]},
+  {"ID": 306204, "UsageTypeID": 1, "StatusTypeID": 50, "DateLastStatusUpdate": "2024-02-01T00:00:00Z",
+   "AddressInfo": {"Title": "Obramat Alcalá de Guadaíra (Zunder)", "Latitude": 37.35046795868692, "Longitude": -5.859479118692292, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 1036, "PowerKW": 22, "Quantity": 2}, {"ConnectionTypeID": 33, "PowerKW": 150, "Quantity": 2}]},
+  {"ID": 507807, "UsageTypeID": 4, "StatusTypeID": 0,
+   "AddressInfo": {"Title": "C.C. Los Alcores Sevilla", "Latitude": 37.35170529107255, "Longitude": -5.858033823158053, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22}]},
+  {"ID": 999001, "UsageTypeID": 1, "StatusTypeID": 200,
+   "AddressInfo": {"Title": "Removed charger", "Latitude": 37.34, "Longitude": -5.85, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22}]},
+  {"ID": 999002, "UsageTypeID": 2,
+   "AddressInfo": {"Title": "Private charger", "Latitude": 37.341, "Longitude": -5.851, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22}]}
+]

@@ -1,0 +1,156 @@
+/** Open Charge Map adapter: public Type 2 chargers for any bbox, live from the OCM API (CC BY 4.0). */
+import { ocmPinUrl, EV_SOURCE_OCM } from "../../../shared/ev-chargers";
+import type { Bbox, OverlayFeature } from "../../../shared/overlays";
+import type { Env } from "../../types";
+import type { OverlaySource } from "../engine";
+
+const OCM_POI_URL = "https://api.openchargemap.io/v3/poi/";
+const OCM_TIMEOUT_MS = 8000;
+export const OCM_MAX_RESULTS = 500;
+
+/** IEC 62196-2 Type 2 socket (25) and tethered (1036). No CCS. */
+export const OCM_TYPE2_IDS = new Set([25, 1036]);
+/** Public, membership, pay-at-location, notice required. Not private or unknown. */
+export const OCM_USAGE_LABELS: Record<number, string> = {
+  1: "Public",
+  4: "Public — membership required",
+  5: "Public — pay at location",
+  7: "Public — notice required",
+};
+/** 100 not operational, 150 planned, 200/210 removed. */
+const OCM_DEAD_STATUS_MIN = 100;
+
+/** OCM CountryID -> ISO code, for the countries near the spot map's coverage. */
+const OCM_COUNTRY: Record<number, string> = { 210: "ES", 180: "PT", 80: "FR", 10: "AD", 89: "GI", 153: "MA" };
+
+/** "(north,west),(south,east)" — OCM wants top-left then bottom-right. */
+export function ocmBoundingBoxParam(b: Bbox): string {
+  const r = (n: number) => Math.round(n * 1e6) / 1e6;
+  return `(${r(b.north)},${r(b.west)}),(${r(b.south)},${r(b.east)})`;
+}
+
+/** Query string for OCM; the API key goes in a header, never on the URL. */
+export function buildOcmSearchParams(bbox: Bbox): URLSearchParams {
+  return new URLSearchParams({
+    output: "json",
+    boundingbox: ocmBoundingBoxParam(bbox),
+    connectiontypeid: [...OCM_TYPE2_IDS].join(","),
+    usagetypeid: Object.keys(OCM_USAGE_LABELS).join(","),
+    compact: "true",
+    verbose: "false",
+    maxresults: String(OCM_MAX_RESULTS),
+    client: "p5n",
+  });
+}
+
+function num(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  return null;
+}
+
+function str(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
+function day(v: unknown): string | null {
+  const s = str(v);
+  return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
+}
+
+type OcmPoi = {
+  ID?: unknown;
+  UsageTypeID?: unknown;
+  StatusTypeID?: unknown;
+  OperatorInfo?: { Title?: unknown } | null;
+  DateLastVerified?: unknown;
+  DateLastStatusUpdate?: unknown;
+  AddressInfo?: {
+    Title?: unknown;
+    AddressLine1?: unknown;
+    Town?: unknown;
+    Latitude?: unknown;
+    Longitude?: unknown;
+    CountryID?: unknown;
+  } | null;
+  Connections?: Array<{ ConnectionTypeID?: unknown; PowerKW?: unknown; Quantity?: unknown }> | null;
+  NumberOfPoints?: unknown;
+};
+
+/** Normalize one OCM POI, or null when it is not a usable public Type 2 charger. */
+export function ocmFeature(raw: unknown): OverlayFeature | null {
+  if (!raw || typeof raw !== "object") return null;
+  const poi = raw as OcmPoi;
+  const id = num(poi.ID);
+  const a = poi.AddressInfo;
+  const lat = num(a?.Latitude);
+  const lng = num(a?.Longitude);
+  if (id == null || lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const usage = num(poi.UsageTypeID);
+  if (usage == null || !(usage in OCM_USAGE_LABELS)) return null;
+  const status = num(poi.StatusTypeID);
+  if (status != null && status >= OCM_DEAD_STATUS_MIN) return null;
+
+  const connections = Array.isArray(poi.Connections) ? poi.Connections : [];
+  const type2 = connections.filter((c) => OCM_TYPE2_IDS.has(num(c.ConnectionTypeID) ?? -1));
+  const counted = type2.length > 0 ? type2 : connections;
+  let connectors = 0;
+  let kw: number | null = null;
+  for (const c of counted) {
+    const q = num(c.Quantity);
+    connectors += q != null && q > 0 ? q : 1;
+    const p = num(c.PowerKW);
+    if (p != null && (kw == null || p > kw)) kw = p;
+  }
+  if (connectors <= 0) connectors = Math.max(1, num(poi.NumberOfPoints) ?? 1);
+  const address = [str(a?.AddressLine1), str(a?.Town)].filter(Boolean).join(", ") || null;
+  const countryId = num(a?.CountryID);
+
+  return {
+    id: `${EV_SOURCE_OCM}:${id}`,
+    source: EV_SOURCE_OCM,
+    lat,
+    lng,
+    title: str(a?.Title) ?? `Charger ${id}`,
+    url: ocmPinUrl(id),
+    updated: day(poi.DateLastVerified) ?? day(poi.DateLastStatusUpdate),
+    country: countryId != null ? (OCM_COUNTRY[countryId] ?? null) : null,
+    props: {
+      kw,
+      connectors,
+      operator: str(poi.OperatorInfo?.Title),
+      access: OCM_USAGE_LABELS[usage],
+      address,
+      verified: day(poi.DateLastVerified),
+      ...(str(a?.Title) ? {} : { title_generated: true }),
+    },
+  };
+}
+
+export function ocmFeatures(raw: unknown): OverlayFeature[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: OverlayFeature[] = [];
+  for (const item of raw) {
+    const f = ocmFeature(item);
+    if (!f || seen.has(f.id)) continue;
+    seen.add(f.id);
+    out.push(f);
+  }
+  return out;
+}
+
+export const ocmChargers: OverlaySource = {
+  id: EV_SOURCE_OCM,
+  async fetch(bbox, env: Env) {
+    const key = env.OCM_API_KEY?.trim();
+    if (!key) throw new Error("OCM_API_KEY is not set");
+    const resp = await fetch(`${OCM_POI_URL}?${buildOcmSearchParams(bbox)}`, {
+      headers: { "X-API-Key": key, Accept: "application/json", "User-Agent": "p5n-overlays/1.0" },
+      signal: AbortSignal.timeout(OCM_TIMEOUT_MS),
+    });
+    if (!resp.ok) throw new Error(`OCM HTTP ${resp.status}`);
+    const raw = (await resp.json()) as unknown[];
+    return { features: ocmFeatures(raw), capped: Array.isArray(raw) && raw.length >= OCM_MAX_RESULTS };
+  },
+};

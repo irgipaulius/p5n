@@ -19,7 +19,7 @@ npx wrangler secret put P5N_MCP_TOKEN < p5n-mcp-token
 
 If the secret is missing, `/mcp` refuses every request. To rotate the token, put a new secret and update your clients.
 
-`find_ev_chargers` needs the `OCM_API_KEY` secret (a free [Open Charge Map](https://openchargemap.org/site/develop/api) key), which the map's EV layer also uses.
+`find_ev_chargers` reads the same EV overlay layer as the map (see [overlays.md](overlays.md)). It needs the `OCM_API_KEY` secret (a free [Open Charge Map](https://openchargemap.org/site/develop/api) key); Spain's official register comes from the backend's daily snapshot in R2.
 
 ## Connecting a client
 
@@ -166,7 +166,9 @@ With `ids`, the result is `{ "spots": [...] }`. A spot that failed comes back as
 
 ### `find_ev_chargers`
 
-Public EV chargers with a Type 2 connector (AC, the common European plug), from Open Charge Map. Private chargers and chargers with unknown access are left out.
+Public EV chargers with a Type 2 connector (AC, the common European plug). Private chargers and chargers with unknown access are left out.
+
+In Spain, the official public register (DGT/MITECO, refreshed daily) is the primary source and Open Charge Map fills the gaps. A charger listed in both is returned once, as the register's entry. A charger only on Open Charge Map in Spain comes back with `in_official_register: false`. Outside Spain, Open Charge Map is the only source and `in_official_register` is `null`.
 
 | Param | Type | Notes |
 |---|---|---|
@@ -176,7 +178,23 @@ Public EV chargers with a Type 2 connector (AC, the common European plug), from 
 | `min_kw` | number | For example 11 or 22. Street-light sockets are about 4 kW. |
 | `limit` | integer | Default 15, max 50. |
 
-Result: `{ matched, returned, chargers: [{ id, title, operator, kw, connectors, access, distance_km, lat, lng, url, maps_url }], attribution }`, sorted by distance. `url` is the charger's Open Charge Map page. `operator` is often null.
+Result: `{ matched, returned, note?, chargers: [...], attribution }`, sorted by distance. Each charger has:
+
+| Field | Notes |
+|---|---|
+| `id` | `<source>:<id>`, e.g. `ocm:213037`. |
+| `title`, `operator`, `address` | `operator` is often null for Open Charge Map entries. |
+| `kw`, `connectors` | Highest Type 2 power and number of Type 2 connectors. |
+| `access`, `hours`, `pay` | `hours` and `pay` when the source has them (the register usually does). |
+| `distance_km`, `lat`, `lng` | |
+| `source` | `Spain's official register (DGT/MITECO)` or `Open Charge Map`. |
+| `in_official_register` | `true`, `false` (Spain, but the register does not list it), or `null` (no register for that country). |
+| `last_verified` | `YYYY-MM-DD` the source last verified or updated it. |
+| `maps_url` | Google Maps at the exact coordinates. |
+| `source_url` | The exact pin at the source (Open Charge Map `map.openchargemap.io/?id=`). For a register entry it is the merged Open Charge Map pin, or `null`: the register has no public page per charger. |
+| `also_on` | Other sources that list the same charger, with their pin links. |
+
+`note` appears when a dense area hit a source's 500-result cap, or when a source was unavailable.
 
 ### `geocode`
 
@@ -215,11 +233,11 @@ The server runs on the Worker at the edge and keeps no session state, so every r
 |---|---|
 | Spot searches | 15 minutes |
 | Spot details | 1 hour |
-| EV chargers | 12 hours (shared with the map's EV layer) |
+| EV chargers | 6 hours per tile (shared with the map's EV layer); 5 minutes if a source failed |
 | Geocoding | 7 days |
 
 Search areas are rounded outward to a 0.05° grid before they reach the backend, so nearby searches share one cache entry. Filters, radius and sorting are then applied at the edge. Repeat calls in the same area usually answer in tens of milliseconds; the first call in a new area waits on the backend (typically 0.2–1 s).
 
 ## Data and attribution
 
-Spots come from the p5n database. EV chargers come from [Open Charge Map](https://openchargemap.org) (CC BY 4.0). Geocoding uses [Photon](https://photon.komoot.io) with data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+Spots come from the p5n database. EV chargers come from Spain's public charging point register (MITECO, published by the [DGT National Access Point](https://nap.dgt.es/), CC BY) and [Open Charge Map](https://openchargemap.org) (CC BY 4.0). Geocoding uses [Photon](https://photon.komoot.io) with data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.

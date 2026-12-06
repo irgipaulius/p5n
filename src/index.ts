@@ -3,7 +3,8 @@
  * Serves SPA assets, PMTiles from R2, manifest from R2, stub place detail.
  */
 import { handleDbExportDownload } from "./db-export";
-import { handleEvTileRequest } from "./ev-chargers";
+import { handleOverlayTileRequest } from "./overlays/engine";
+import { LAYERS } from "./overlays/layers";
 import { MCP_PATH, handleMcpRequest } from "./mcp";
 import { robotsTxtResponse, withNoIndex } from "./robots";
 import { queryViewportPinsFromR2 } from "./tiles-viewport-pins";
@@ -115,8 +116,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (request.method === "GET" && pathname === "/api/tiles/bake/status") {
       return proxyAPI(request, "/api/tiles/bake/status");
     }
-    if ((request.method === "GET" || request.method === "HEAD") && /^\/api\/ev\/tiles\/\d+\/\d+\/\d+\/?$/.test(pathname)) {
-      return handleEvTileRequest(request, env, ctx);
+    if ((request.method === "GET" || request.method === "HEAD") && pathname.startsWith("/api/overlays/")) {
+      return handleOverlayTileRequest(request, env, ctx, LAYERS);
     }
 
     if (request.method === "GET" && pathname === "/api/stats") {

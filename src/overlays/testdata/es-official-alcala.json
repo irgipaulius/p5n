@@ -1,0 +1,77 @@
+[
+{
+"id": "es-official-chargers:2024002455",
+"source": "es-official-chargers",
+"lat": 37.358276,
+"lng": -5.875603,
+"title": "Iberdrola · Cristaleria",
+"updated": "2024-03-22",
+"country": "ES",
+"props": {
+"access": "Public",
+"address": "Cristaleria, 3, Alcalá de Guadaíra",
+"connectors": 10,
+"hours": "Mon–Fri 09:00–21:30, Sat–Sun 24h",
+"kw": 7.4,
+"operator": "Iberdrola",
+"pay": [
+"App",
+"RFID card"
+],
+"plugs": [
+"Type 2"
+],
+"title_generated": true
+}
+},
+{
+"id": "es-official-chargers:QZAUIONXXWGSMUDK8B2I",
+"source": "es-official-chargers",
+"lat": 37.31224,
+"lng": -5.859945,
+"title": "Iberdrola · Santiago De Chile",
+"updated": "2025-04-04",
+"country": "ES",
+"props": {
+"access": "Public",
+"address": "Santiago De Chile, 1, Alcalá de Guadaíra",
+"connectors": 4,
+"hours": "Mon–Fri 09:00–21:30 · closed Sat–Sun",
+"kw": 22,
+"operator": "Iberdrola",
+"pay": [
+"App",
+"RFID card"
+],
+"plugs": [
+"Type 2"
+],
+"title_generated": true
+}
+},
+{
+"id": "es-official-chargers:2024001845",
+"source": "es-official-chargers",
+"lat": 37.33838,
+"lng": -5.8509,
+"title": "Iberdrola · Duquesa De Talavera",
+"updated": "2025-04-07",
+"country": "ES",
+"props": {
+"access": "Public",
+"address": "Duquesa De Talavera, 56, Alcalá de Guadaíra",
+"connectors": 2,
+"hours": "Mon–Fri 09:00–21:30 · closed Sat–Sun",
+"kw": 22,
+"operator": "Iberdrola",
+"pay": [
+"App",
+"RFID card"
+],
+"plugs": [
+"Type 2"
+],
+"title_generated": true
+}
+}
+]

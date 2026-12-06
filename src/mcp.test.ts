@@ -213,7 +213,7 @@ describe("get_spot shaping", () => {
 
 describe("EV tiles and geocode shaping", () => {
   it("keeps the tile count bounded", () => {
-    assert.ok(evTilesFor(bboxAround(48.137, 11.575, 20)).length <= 16);
+    assert.ok(evTilesFor(bboxAround(48.137, 11.575, 20)).length <= 9);
     assert.equal(evTilesFor(bboxAround(48.137, 11.575, 1))[0].z, 13);
   });
   it("shapes Photon features", () => {

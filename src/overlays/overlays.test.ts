@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, it } from "node:test";
+import { EV_LAYER_ID, ocmPinUrl } from "../../shared/ev-chargers.ts";
+import {
+  latToTileY,
+  lngToTileX,
+  overlayTilePath,
+  padBbox,
+  parseOverlayTilePath,
+  tileToBbox,
+  tilesForBbox,
+  type OverlayFeature,
+  type OverlayTileResponse,
+} from "../../shared/overlays.ts";
+import { findEvChargers } from "../mcp-tools.ts";
+import { buildOverlayTile, handleOverlayTileRequest, mergeSources, nameTokens, type OverlaySource } from "./engine.ts";
+import { LAYERS } from "./layers.ts";
+import { buildOcmSearchParams, ocmFeature, ocmFeatures } from "./sources/ocm-chargers.ts";
+import { snapshotMemory, snapshotSource } from "./sources/snapshot.ts";
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./testdata/${name}`, import.meta.url), "utf8"));
+const OFFICIAL: OverlayFeature[] = fixture("es-official-alcala.json");
+const OCM_RAW: unknown[] = fixture("ocm-alcala.json");
+const ORIGIN = "https://example.test";
+const ALCALA = { lat: 37.3376, lng: -5.8571 };
+const ALCALA_Z11 = { z: 11, x: lngToTileX(ALCALA.lng, 11), y: latToTileY(ALCALA.lat, 11) };
+
+// --- Workers globals for Node ---
+const cache = new Map<string, string>();
+(globalThis as any).caches = {
+  default: {
+    async match(req: Request) {
+      const v = cache.get(req.url);
+      return v == null ? undefined : new Response(v);
+    },
+    async put(req: Request, resp: Response) {
+      cache.set(req.url, await resp.text());
+    },
+  },
+};
+let ocmCalls: Request[] = [];
+let ocmStatus = 200;
+(globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
+  const req = new Request(input, init);
+  ocmCalls.push(req);
+  if (ocmStatus !== 200) return new Response("no", { status: ocmStatus });
+  return new Response(JSON.stringify(OCM_RAW), { headers: { "content-type": "application/json" } });
+};
+
+function bucket(objects: Record<string, unknown>) {
+  const reads: string[] = [];
+  return {
+    reads,
+    async get(key: string) {
+      reads.push(key);
+      if (!(key in objects)) return null;
+      return { json: async () => structuredClone(objects[key]) };
+    },
+  };
+}
+
+function officialBucket() {
+  return bucket({
+    "overlays/es-official-chargers/manifest.json": { source: "es-official-chargers", built_at: "2026-12-07T09:00:00Z", count: 3, chunk_zoom: 8, chunks: ["123/99"] },
+    "overlays/es-official-chargers/8/123/99.json": OFFICIAL,
+  });
+}
+
+const ctx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException() {} } as unknown as ExecutionContext;
+
+beforeEach(() => {
+  cache.clear();
+  snapshotMemory.clear();
+  ocmCalls = [];
+  ocmStatus = 200;
+});
+
+describe("overlay tile paths and math", () => {
+  it("parses layer tile paths and rejects bad ones", () => {
+    assert.deepEqual(parseOverlayTilePath("/api/overlays/ev-chargers/tiles/12/2178/1398"), { layer: "ev-chargers", tile: { z: 12, x: 2178, y: 1398 } });
+    assert.equal(parseOverlayTilePath("/api/overlays/ev-chargers/tiles/12/2178"), null);
+    assert.equal(parseOverlayTilePath("/api/overlays/ev-chargers/tiles/99/0/0"), null);
+    assert.equal(parseOverlayTilePath(`/api/overlays/ev-chargers/tiles/11/${2 ** 11}/0`), null);
+    assert.equal(overlayTilePath("ev-chargers", { z: 11, x: 1, y: 2 }), "/api/overlays/ev-chargers/tiles/11/1/2");
+  });
+  it("pads a bbox by meters and covers Madrid with few z11 tiles", () => {
+    const b = tileToBbox(ALCALA_Z11);
+    const p = padBbox(b, 200);
+    assert.ok(Math.abs(p.north - b.north - 200 / 111_320) < 1e-9);
+    assert.ok(p.west < b.west && p.east > b.east);
+    assert.ok(tilesForBbox({ west: -3.75, south: 40.38, east: -3.65, north: 40.46 }, 11).length <= 4);
+  });
+});
+
+describe("Open Charge Map adapter", () => {
+  it("normalizes a POI with an exact pin link, country, Type 2 power and verified date", () => {
+    const f = ocmFeature(OCM_RAW[2])!;
+    assert.equal(f.id, "ocm:306204");
+    assert.equal(f.url, "https://map.openchargemap.io/?id=306204");
+    assert.equal(f.url, ocmPinUrl(306204));
+    assert.equal(f.country, "ES");
+    assert.equal(f.props.kw, 22, "CCS power must not count as Type 2");
+    assert.equal(f.props.connectors, 2);
+    assert.equal(f.updated, "2024-02-01", "falls back to the status update date");
+    assert.equal(f.props.verified, null);
+    assert.equal(ocmFeature(OCM_RAW[1])!.updated, "2022-09-14");
+  });
+  it("drops removed and private chargers", () => {
+    const ids = ocmFeatures(OCM_RAW).map((f) => f.id);
+    assert.deepEqual(ids, ["ocm:205154", "ocm:213037", "ocm:306204", "ocm:507807"]);
+  });
+  it("asks OCM for Type 2 + public usage and keeps the key off the URL", async () => {
+    const p = buildOcmSearchParams({ west: -5.9, south: 37.3, east: -5.8, north: 37.4 });
+    assert.equal(p.get("boundingbox"), "(37.4,-5.9),(37.3,-5.8)");
+    assert.equal(p.get("connectiontypeid"), "25,1036");
+    assert.equal(p.get("usagetypeid"), "1,4,5,7");
+    await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "secret-key", TILES: officialBucket() } as any);
+    assert.equal(ocmCalls.length, 1);
+    assert.ok(!ocmCalls[0].url.includes("secret-key"));
+    assert.equal(ocmCalls[0].headers.get("x-api-key"), "secret-key");
+  });
+});
+
+describe("EV layer merge around Alcalá de Guadaíra", () => {
+  it("keeps official sites, merges OCM duplicates into them and flags OCM-only Spanish chargers", async () => {
+    const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
+    assert.deepEqual(tile.sources, { "es-official-chargers": "ok", ocm: "ok" });
+    const byId = new Map(tile.features.map((f) => [f.id, f]));
+
+    const merged = byId.get("es-official-chargers:2024001845")!;
+    assert.equal(merged.title, "Mercadona Alcalá de Guadaíra", "a real name beats a generated register title");
+    assert.equal(merged.props.title_generated, undefined);
+    assert.equal(merged.flags, undefined);
+    assert.equal(merged.url, null);
+    assert.deepEqual(merged.also, [{ source: "ocm", id: "ocm:205154", url: "https://map.openchargemap.io/?id=205154", title: "Mercadona Alcalá de Guadaíra" }]);
+    assert.ok(!byId.has("ocm:205154"), "the OCM duplicate is not drawn twice");
+
+    for (const id of ["ocm:213037", "ocm:306204", "ocm:507807"]) {
+      assert.deepEqual(byId.get(id)?.flags, ["not-in-register"], `${id} (e.g. Zacatín) is OCM-only`);
+    }
+    const official = tile.features.filter((f) => f.source === "es-official-chargers");
+    assert.ok(official.every((f) => !f.flags));
+  });
+
+  it("does not flag anything when the register is unavailable", async () => {
+    const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: bucket({}) } as any);
+    assert.deepEqual(tile.sources, { "es-official-chargers": "error", ocm: "ok" });
+    assert.ok(tile.features.length >= 4);
+    assert.ok(tile.features.every((f) => !f.flags));
+  });
+
+  it("merges by name up to 200 m but not unrelated neighbours", () => {
+    const src = (id: string, authoritativeFor?: string[]): OverlaySource => ({ id, authoritativeFor, fetch: async () => ({ features: [] }) });
+    const f = (source: string, id: string, lat: number, title: string): OverlayFeature => ({ id: `${source}:${id}`, source, lat, lng: -5.85, title, url: null, updated: null, country: "ES", props: {} });
+    const out = mergeSources(LAYERS[EV_LAYER_ID], [
+      { source: src("a", ["ES"]), ok: true, features: [f("a", "1", 37.3, "Hotel Sol"), f("a", "2", 37.31, "Garage")] },
+      { source: src("b"), ok: true, features: [f("b", "1", 37.3013, "Sol Hotel parking"), f("b", "2", 37.3113, "Bakery")] },
+    ]);
+    assert.deepEqual(out.map((x) => x.id), ["a:1", "a:2", "b:2"]);
+    assert.deepEqual(out[2].flags, ["not-in-register"]);
+    assert.deepEqual([...nameTokens("C.C. Los Alcores (Zunder)", "Iberdrola")], ["alcores", "zunder", "iberdrola"]);
+  });
+});
+
+describe("overlay tile route", () => {
+  const env = () => ({ OCM_API_KEY: "k", TILES: officialBucket() }) as any;
+  const get = (path: string, e = env()) => handleOverlayTileRequest(new Request(`${ORIGIN}${path}`), e, ctx, LAYERS);
+
+  it("serves a tile, then a cache hit without calling upstream again", async () => {
+    const path = overlayTilePath(EV_LAYER_ID, ALCALA_Z11);
+    const e = env();
+    const first = await get(path, e);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get("x-p5n-overlay-cache"), "MISS");
+    await new Promise((r) => setTimeout(r, 0));
+    const second = await get(path, e);
+    assert.equal(second.headers.get("x-p5n-overlay-cache"), "HIT");
+    const body = (await second.json()) as OverlayTileResponse;
+    assert.equal(body.layer, EV_LAYER_ID);
+    assert.equal(ocmCalls.length, 1);
+  });
+
+  it("reuses a snapshot chunk across tiles in the same isolate", async () => {
+    const e = env();
+    await get(overlayTilePath(EV_LAYER_ID, ALCALA_Z11), e);
+    await get(overlayTilePath(EV_LAYER_ID, { z: 12, x: ALCALA_Z11.x * 2, y: ALCALA_Z11.y * 2 }), e);
+    assert.equal(e.TILES.reads.filter((k: string) => k.endsWith("123/99.json")).length, 1);
+    assert.equal(e.TILES.reads.filter((k: string) => k.endsWith("manifest.json")).length, 1);
+  });
+
+  it("rejects unknown layers, low zooms and bad paths; 502 when every source fails", async () => {
+    assert.equal((await get("/api/overlays/nope/tiles/12/0/0")).status, 404);
+    assert.equal((await get("/api/overlays/ev-chargers/tiles/10/0/0")).status, 400);
+    assert.equal((await get("/api/overlays/ev-chargers/tiles/x")).status, 400);
+    ocmStatus = 500;
+    const r = await get(overlayTilePath(EV_LAYER_ID, ALCALA_Z11), { OCM_API_KEY: "k", TILES: bucket({}) } as any);
+    assert.equal(r.status, 502);
+  });
+
+  it("caches a degraded tile only briefly", async () => {
+    ocmStatus = 500;
+    const r = await get(overlayTilePath(EV_LAYER_ID, ALCALA_Z11));
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("cache-control"), "public, max-age=300");
+  });
+});
+
+describe("snapshot source", () => {
+  it("returns only features inside the bbox and errors when nothing is published", async () => {
+    const s = snapshotSource("es-official-chargers");
+    const { features } = await s.fetch({ west: -5.86, south: 37.33, east: -5.84, north: 37.35 }, { TILES: officialBucket() } as any);
+    assert.deepEqual(features.map((f) => f.id), ["es-official-chargers:2024001845"]);
+    snapshotMemory.clear();
+    await assert.rejects(s.fetch({ west: -5.86, south: 37.33, east: -5.84, north: 37.35 }, { TILES: bucket({}) } as any), /not published/);
+  });
+});
+
+describe("find_ev_chargers (MCP)", () => {
+  it("returns source, register flag, last verified date, Google Maps and exact source pin", async () => {
+    const out: any = await findEvChargers.run(
+      { lat: ALCALA.lat, lng: ALCALA.lng, radius_km: 3 },
+      { env: { OCM_API_KEY: "k", TILES: officialBucket() } as any, ctx, origin: ORIGIN, apiBase: "https://api.test" },
+    );
+    const zac = out.chargers.find((c: any) => c.title === "E.S. Zacatín");
+    assert.equal(zac.in_official_register, false);
+    assert.equal(zac.source, "Open Charge Map");
+    assert.equal(zac.last_verified, "2022-09-14");
+    assert.equal(zac.source_url, "https://map.openchargemap.io/?id=213037");
+    assert.equal(zac.maps_url, "https://www.google.com/maps/search/?api=1&query=37.352257,-5.846771");
+    const merc = out.chargers.find((c: any) => c.title === "Mercadona Alcalá de Guadaíra");
+    assert.equal(merc.in_official_register, true);
+    assert.equal(merc.source, "Spain's official register (DGT/MITECO)");
+    assert.equal(merc.last_verified, "2025-04-07");
+    assert.equal(merc.source_url, "https://map.openchargemap.io/?id=205154", "no official page, so the merged OCM pin");
+    assert.equal(merc.hours, "Mon–Fri 09:00–21:30 · closed Sat–Sun");
+    assert.ok(out.chargers.every((c: any, i: number, a: any[]) => i === 0 || a[i - 1].distance_km <= c.distance_km));
+    assert.match(out.attribution, /DGT\/MITECO/);
+  });
+});
