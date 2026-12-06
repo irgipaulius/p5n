@@ -14,7 +14,7 @@ import {
   type OverlayTileResponse,
 } from "../../shared/overlays.ts";
 import { findEvChargers } from "../mcp-tools.ts";
-import { buildOverlayTile, handleOverlayTileRequest, mergeSources, nameTokens, type OverlaySource } from "./engine.ts";
+import { buildOverlayTile, featureTokens, handleOverlayTileRequest, mergeSources, nameTokens, type OverlaySource } from "./engine.ts";
 import { LAYERS } from "./layers.ts";
 import { buildOcmSearchParams, ocmFeature, ocmFeatures } from "./sources/ocm-chargers.ts";
 import { snapshotMemory, snapshotSource } from "./sources/snapshot.ts";
@@ -160,6 +160,18 @@ describe("EV layer merge around Alcalá de Guadaíra", () => {
     assert.deepEqual(out.map((x) => x.id), ["a:1", "a:2", "b:2"]);
     assert.deepEqual(out[2].flags, ["not-in-register"]);
     assert.deepEqual([...nameTokens("C.C. Los Alcores (Zunder)", "Iberdrola")], ["alcores", "zunder", "iberdrola"]);
+  });
+
+  it("does not merge neighbours that only share their town's name", () => {
+    const src = (id: string, authoritativeFor?: string[]): OverlaySource => ({ id, authoritativeFor, fetch: async () => ({ features: [] }) });
+    const official: OverlayFeature = { id: "a:1", source: "a", lat: 37.39, lng: -5.98, title: "Parque Estoril. Sevilla", url: null, updated: null, country: "ES", props: { address: "Calle Estoril, 2, Sevilla" } };
+    const other: OverlayFeature = { id: "b:1", source: "b", lat: 37.3912, lng: -5.98, title: "Ayunt. Sevilla: Calle Gema", url: null, updated: null, country: "ES", props: { address: "Calle Gema, Sevilla" } };
+    const out = mergeSources(LAYERS[EV_LAYER_ID], [
+      { source: src("a", ["ES"]), ok: true, features: [official] },
+      { source: src("b"), ok: true, features: [other] },
+    ]);
+    assert.deepEqual(out.map((x) => x.id), ["a:1", "b:1"]);
+    assert.deepEqual([...featureTokens(official)], ["parque", "estoril"]);
   });
 });
 

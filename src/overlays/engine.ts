@@ -62,6 +62,15 @@ export function nameTokens(...parts: Array<unknown>): Set<string> {
   return out;
 }
 
+/** Words of the feature's name and operator, minus its town (the last part of the address): "Sevilla" alone must not merge two chargers. */
+export function featureTokens(f: OverlayFeature): Set<string> {
+  const tokens = nameTokens(f.title, f.props.operator);
+  const address = typeof f.props.address === "string" ? f.props.address : "";
+  const town = address.includes(",") ? address.slice(address.lastIndexOf(",") + 1) : address;
+  for (const t of nameTokens(town)) tokens.delete(t);
+  return tokens;
+}
+
 function sharesToken(a: Set<string>, b: Set<string>): boolean {
   for (const t of a) if (b.has(t)) return true;
   return false;
@@ -88,7 +97,7 @@ export function mergeSources(
   for (const r of results) {
     const authoritative = new Set(r.source.authoritativeFor ?? []);
     for (const f of r.features) {
-      const tokens = nameTokens(f.title, f.props.operator);
+      const tokens = featureTokens(f);
       let match: (typeof kept)[number] | undefined;
       if (rule) {
         const [cy, cx] = cellOf(f.lat, f.lng);
