@@ -1,6 +1,7 @@
 import { attrIcon, typeIconSvg } from "@p5n/sdk";
 import PhotoSwipeLightbox from "photoswipe/lightbox";
 import { ICON_GMAPS, ICON_WAZE, actionLink, escapeHtml, fact, googleMapsUrl, wazeUrl } from "./detail-parts";
+import { slideDimensionsFromImg, slideItemData } from "./photo-slide";
 import "photoswipe/style.css";
 
 interface AttributeDef {
@@ -352,13 +353,6 @@ function initDetailActions(root: HTMLElement, data: PlaceDetail): void {
 let activeLightbox: PhotoSwipeLightbox | null = null;
 const dimensionCache = new Map<string, { w: number; h: number }>();
 
-function slideDimensionsFromImg(img: HTMLImageElement): { w: number; h: number } | null {
-  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-    return { w: img.naturalWidth, h: img.naturalHeight };
-  }
-  return null;
-}
-
 function cacheSlideDimensions(el: HTMLElement, w: number, h: number): void {
   el.dataset.pswpWidth = String(w);
   el.dataset.pswpHeight = String(h);
@@ -430,25 +424,7 @@ function initPhotoLightbox(gallery: HTMLElement, slides: HTMLElement[]): void {
     closeOnVerticalDrag: true,
     padding: { top: 20, bottom: 40, left: 20, right: 20 },
   });
-  activeLightbox.addFilter("domItemData", (itemData, _element, el) => {
-    const link = el as HTMLElement;
-    const src = link.dataset.pswpSrc ?? itemData.src;
-    if (src) itemData.src = src;
-
-    const w = link.dataset.pswpWidth ? Number(link.dataset.pswpWidth) : 0;
-    const h = link.dataset.pswpHeight ? Number(link.dataset.pswpHeight) : 0;
-    const img = link.querySelector("img");
-    const fromImg = img ? slideDimensionsFromImg(img) : null;
-    const width = fromImg?.w || w;
-    const height = fromImg?.h || h;
-    if (width > 0 && height > 0) {
-      itemData.width = width;
-      itemData.height = height;
-      itemData.w = width;
-      itemData.h = height;
-    }
-    return itemData;
-  });
+  activeLightbox.addFilter("domItemData", (itemData, slide) => slideItemData(itemData, slide as HTMLElement));
   activeLightbox.addFilter("itemData", (itemData, _index) => {
     if ((!itemData.width || !itemData.height) && itemData.src) {
       const cached = dimensionCache.get(itemData.src);
