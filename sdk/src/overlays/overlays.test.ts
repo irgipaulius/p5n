@@ -4,11 +4,15 @@ import { OVERLAY_LAYERS, overlayTilePath, parseOverlayTilePath, tileZoomForView,
 import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./state.ts";
 import {
   HIDDEN_EV_OPERATORS_KEY,
+  EV_NETWORK_MODE_KEY,
   loadHiddenOperators,
+  loadNetworkMode,
   operatorChips,
+  operatorIsFiltered,
   operatorIsHidden,
   operatorNetworkKey,
   saveHiddenOperators,
+  saveNetworkMode,
   visibleOverlayFeatures,
 } from "./operators.ts";
 
@@ -89,6 +93,10 @@ describe("hide-network helpers", () => {
       ["acciona"],
     );
     assert.deepEqual(shown.map((x) => x.id), ["es:2"]);
+    assert.equal(operatorIsFiltered("Zunder", ["zunder"], "only"), false);
+    assert.equal(operatorIsFiltered("Iberdrola", ["zunder"], "only"), true);
+    assert.equal(operatorIsFiltered(null, ["zunder"], "only"), true);
+    assert.deepEqual(visibleOverlayFeatures([f("a", "Zunder"), f("b", "Iberdrola")], ["zunder"], "only").map((x) => x.id), ["a"]);
   });
 
   it("builds one chip per network and keeps a hidden network that is no longer in view", () => {
@@ -107,5 +115,9 @@ describe("hide-network helpers", () => {
     assert.equal(mem.get(HIDDEN_EV_OPERATORS_KEY), JSON.stringify(["acciona", "iberdrola"]));
     assert.deepEqual(loadHiddenOperators(storage), ["acciona", "iberdrola"]);
     assert.deepEqual(loadHiddenOperators({ getItem: () => "not-json" }), []);
+    saveNetworkMode("only", storage);
+    assert.equal(mem.get(EV_NETWORK_MODE_KEY), "only");
+    assert.equal(loadNetworkMode(storage), "only");
+    assert.equal(loadNetworkMode({ getItem: () => null }), "hide");
   });
 });

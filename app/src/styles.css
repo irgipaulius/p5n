@@ -1106,6 +1106,15 @@ html, body, #app {
   margin: 0 0 8px;
 }
 
+.ev-mode-toggle {
+  margin: 0 0 10px;
+}
+
+.ev-mode-toggle .chip.active {
+  border-color: rgba(20, 184, 166, 0.55);
+  background: rgba(20, 184, 166, 0.14);
+}
+
 .chip#chip-ev.active {
   border-color: rgba(20, 184, 166, 0.55);
   background: rgba(20, 184, 166, 0.14);

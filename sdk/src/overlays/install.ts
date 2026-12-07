@@ -14,7 +14,7 @@ import {
   type OverlayTileResponse,
   type TileCoord,
 } from "../../../shared/overlays";
-import { operatorIsHidden } from "./operators";
+import { operatorIsFiltered, type NetworkMode } from "./operators";
 import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./state";
 import { overlaySourceId, type OverlayStyle } from "./style";
 
@@ -29,8 +29,8 @@ export type OverlayController = {
   enabled: () => boolean;
   /** Highlight a feature by id (null clears). */
   select: (id: string | null) => void;
-  /** Hide chargers whose operator matches these network keys or names. Re-paints immediately. */
-  setHiddenOperators: (names: string[]) => void;
+  /** Apply the network filter (hide or only-show). Re-paints immediately. */
+  setNetworkFilter: (mode: NetworkMode, names: string[]) => void;
   destroy: () => void;
 };
 
@@ -71,6 +71,7 @@ export function installOverlayLayer(
   let destroyed = false;
   let selected: string | null = null;
   let hiddenOperators: string[] = [];
+  let networkMode: NetworkMode = "hide";
   let lastTiles: OverlayTileResponse[] = [];
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let abort: AbortController | null = null;
@@ -92,7 +93,9 @@ export function installOverlayLayer(
   const paint = (tiles: OverlayTileResponse[]): void => {
     lastTiles = tiles;
     const { features, capped } = mergeOverlayTiles(tiles);
-    const shown = hiddenOperators.length ? features.filter((f) => !operatorIsHidden(f.props.operator, hiddenOperators)) : features;
+    const shown = hiddenOperators.length
+      ? features.filter((f) => !operatorIsFiltered(f.props.operator, hiddenOperators, networkMode))
+      : features;
     byId.clear();
     for (const f of shown) byId.set(f.id, f);
     source()?.setData(overlayGeoJson(shown, (f) => style.properties(f)));
@@ -213,7 +216,8 @@ export function installOverlayLayer(
       selected = id;
       if (map.getSource(sourceId)) style.setSelected(map, sourceId, id);
     },
-    setHiddenOperators(names: string[]) {
+    setNetworkFilter(mode: NetworkMode, names: string[]) {
+      networkMode = mode;
       hiddenOperators = names;
       if (enabled) paint(lastTiles);
     },

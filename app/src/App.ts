@@ -6,9 +6,13 @@ import {
   evChargerStyle,
   installOverlayLayer,
   loadHiddenOperators,
+  loadNetworkMode,
   operatorChips,
+  operatorIsFiltered,
   operatorIsHidden,
   saveHiddenOperators,
+  saveNetworkMode,
+  type NetworkMode,
   typeIconSvg,
   typeToInt,
   type OverlayFeature,
@@ -89,7 +93,17 @@ export function mountApp(root: HTMLElement): void {
           </label>
           <p class="ev-layer-note">Public Type 2 only, from zoom 11. Amber bolts are missing from Spain's official register.</p>
           <div id="ev-hide-networks" hidden>
-            <h4>Hide networks</h4>
+            <h4>Networks</h4>
+            <div class="chip-grid ev-mode-toggle" role="group" aria-label="Network filter">
+              <label class="chip" id="ev-mode-only">
+                <input type="radio" name="ev-network-mode" id="ev-network-only" value="only" />
+                <span>Only show</span>
+              </label>
+              <label class="chip active" id="ev-mode-hide">
+                <input type="radio" name="ev-network-mode" id="ev-network-hide" value="hide" checked />
+                <span>Hide</span>
+              </label>
+            </div>
             <p class="ev-layer-note" id="ev-hide-empty">Networks appear once chargers load.</p>
             <div class="chip-grid" id="ev-operator-filters"></div>
           </div>
@@ -155,6 +169,10 @@ export function mountApp(root: HTMLElement): void {
   const evHideBox = root.querySelector("#ev-hide-networks") as HTMLElement;
   const evHideEmpty = root.querySelector("#ev-hide-empty") as HTMLElement;
   const evOperatorFiltersEl = root.querySelector("#ev-operator-filters") as HTMLElement;
+  const evModeOnly = root.querySelector("#ev-network-only") as HTMLInputElement;
+  const evModeHide = root.querySelector("#ev-network-hide") as HTMLInputElement;
+  const evModeOnlyChip = root.querySelector("#ev-mode-only") as HTMLElement;
+  const evModeHideChip = root.querySelector("#ev-mode-hide") as HTMLElement;
   const adminWrap = root.querySelector("#admin-wrap") as HTMLElement;
   const btnAdminToggle = root.querySelector("#btn-admin-toggle") as HTMLButtonElement;
   const btnInstall = root.querySelector("#btn-install") as HTMLButtonElement;
@@ -167,6 +185,7 @@ export function mountApp(root: HTMLElement): void {
 
   const p5n = new P5nMap(mapEl, { apiBase: API_BASE, dark: true });
   let hiddenOperators = loadHiddenOperators();
+  let networkMode: NetworkMode = loadNetworkMode();
   let openOverlay: OverlayFeature | null = null;
   let evFeatures: OverlayFeature[] = [];
 
@@ -288,6 +307,23 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+
+  function syncNetworkModeUi(): void {
+    evModeOnly.checked = networkMode === "only";
+    evModeHide.checked = networkMode === "hide";
+    evModeOnlyChip.classList.toggle("active", networkMode === "only");
+    evModeHideChip.classList.toggle("active", networkMode === "hide");
+  }
+
+  function setNetworkMode(mode: NetworkMode): void {
+    networkMode = mode;
+    saveNetworkMode(mode);
+    syncNetworkModeUi();
+    evChargers.setNetworkFilter(networkMode, hiddenOperators);
+    renderOperatorChips(evFeatures);
+    if (openOverlay && operatorIsFiltered(openOverlay.props.operator, hiddenOperators, networkMode)) closeDetail();
+  }
+
   function renderOperatorChips(features: OverlayFeature[]): void {
     evFeatures = features;
     const chips = operatorChips(features, hiddenOperators);
@@ -301,7 +337,7 @@ export function mountApp(root: HTMLElement): void {
       const input = document.createElement("input");
       input.type = "checkbox";
       input.checked = on;
-      input.setAttribute("aria-label", `Hide ${chip.label}`);
+      input.setAttribute("aria-label", `${networkMode === "only" ? "Only show" : "Hide"} ${chip.label}`);
       input.addEventListener("change", () => {
         const next = new Set(hiddenOperators);
         if (input.checked) next.add(chip.key);
@@ -318,9 +354,9 @@ export function mountApp(root: HTMLElement): void {
   function applyHiddenOperators(names: string[]): void {
     hiddenOperators = names;
     saveHiddenOperators(names);
-    evChargers.setHiddenOperators(names);
+    evChargers.setNetworkFilter(networkMode, names);
     renderOperatorChips(evFeatures);
-    if (openOverlay && operatorIsHidden(openOverlay.props.operator, names)) closeDetail();
+    if (openOverlay && operatorIsFiltered(openOverlay.props.operator, names, networkMode)) closeDetail();
   }
 
   function openOverlayFeature(f: OverlayFeature): void {
@@ -567,11 +603,16 @@ export function mountApp(root: HTMLElement): void {
     })();
   });
 
+
+  evModeOnly.addEventListener("change", () => { if (evModeOnly.checked) setNetworkMode("only"); });
+  evModeHide.addEventListener("change", () => { if (evModeHide.checked) setNetworkMode("hide"); });
+  syncNetworkModeUi();
+
   evToggle.addEventListener("change", () => {
     const on = evToggle.checked;
     chipEv.classList.toggle("active", on);
     evHideBox.hidden = !on;
-    evChargers.setHiddenOperators(hiddenOperators);
+    evChargers.setNetworkFilter(networkMode, hiddenOperators);
     evChargers.setEnabled(on);
     if (!on) {
       if (detailEl.querySelector(".overlay-attribution")) closeDetail();
@@ -607,8 +648,11 @@ export function mountApp(root: HTMLElement): void {
     evChargers.setEnabled(false);
     evHideBox.hidden = true;
     hiddenOperators = [];
+    networkMode = "hide";
     saveHiddenOperators([]);
-    evChargers.setHiddenOperators([]);
+    saveNetworkMode("hide");
+    syncNetworkModeUi();
+    evChargers.setNetworkFilter("hide", []);
     renderOperatorChips([]);
     evHintEl.hidden = true;
     evHintEl.textContent = "";

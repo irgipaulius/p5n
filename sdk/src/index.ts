@@ -620,11 +620,15 @@ export { installOverlayLayer, type OverlayController, type OverlayHint, type Ove
 export {
   HIDDEN_EV_OPERATORS_KEY,
   loadHiddenOperators,
+  loadNetworkMode,
   operatorChips,
+  operatorIsFiltered,
   operatorIsHidden,
   operatorNetworkKey,
   saveHiddenOperators,
+  saveNetworkMode,
   visibleOverlayFeatures,
+  type NetworkMode,
   type OperatorChip,
 } from "./overlays/operators";
 export type { OverlayStyle } from "./overlays/style";

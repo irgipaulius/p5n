@@ -1,6 +1,9 @@
 import type { OverlayFeature } from "../../../shared/overlays";
 
 export const HIDDEN_EV_OPERATORS_KEY = "p5n:ev-chargers:hide-networks";
+export const EV_NETWORK_MODE_KEY = "p5n:ev-chargers:network-mode";
+
+export type NetworkMode = "hide" | "only";
 
 export type OperatorChip = { key: string; label: string };
 
@@ -95,7 +98,34 @@ export function saveHiddenOperators(hidden: readonly string[], storage: Pick<Sto
   }
 }
 
-export function visibleOverlayFeatures(features: OverlayFeature[], hidden: readonly string[]): OverlayFeature[] {
-  if (!hidden.length) return features;
-  return features.filter((f) => !operatorIsHidden(f.props.operator, hidden));
+/** True when this charger should be dropped by the network filter. An empty selection means no filter. */
+export function operatorIsFiltered(operator: unknown, selected: readonly string[], mode: NetworkMode = "hide"): boolean {
+  if (!selected.length) return false;
+  const matches = operatorIsHidden(operator, selected);
+  return mode === "hide" ? matches : !matches;
+}
+
+export function visibleOverlayFeatures(
+  features: OverlayFeature[],
+  selected: readonly string[],
+  mode: NetworkMode = "hide",
+): OverlayFeature[] {
+  if (!selected.length) return features;
+  return features.filter((f) => !operatorIsFiltered(f.props.operator, selected, mode));
+}
+
+export function loadNetworkMode(storage: Pick<Storage, "getItem"> | null = defaultStorage()): NetworkMode {
+  try {
+    return storage?.getItem(EV_NETWORK_MODE_KEY) === "only" ? "only" : "hide";
+  } catch {
+    return "hide";
+  }
+}
+
+export function saveNetworkMode(mode: NetworkMode, storage: Pick<Storage, "setItem"> | null = defaultStorage()): void {
+  try {
+    storage?.setItem(EV_NETWORK_MODE_KEY, mode === "only" ? "only" : "hide");
+  } catch {
+    /* private mode or missing storage */
+  }
 }
