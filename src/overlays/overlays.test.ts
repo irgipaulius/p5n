@@ -190,9 +190,11 @@ describe("Open Charge Map adapter", () => {
     assert.ok(Date.now() - t0 >= 900, "waited about a second before the retry");
     assert.equal(tile.errors?.ocm, "OCM HTTP 429 (retry-after 1)");
   });
-  it("ignores chargers OCM places at 0,0", () => {
+  it("ignores chargers OCM places at or next to 0,0", () => {
     const unlocated = { ...(OCM_RAW[2] as any), ID: 1, AddressInfo: { ...(OCM_RAW[2] as any).AddressInfo, Latitude: 0, Longitude: 0 } };
     assert.equal(ocmFeature(unlocated), null);
+    const nearly = { ...unlocated, AddressInfo: { ...unlocated.AddressInfo, Latitude: 0.00003, Longitude: 0.00039 } };
+    assert.equal(ocmFeature(nearly), null, "junk a few metres off 0,0 goes too");
     assert.ok(ocmFeature(OCM_RAW[2]));
   });
   it("still returns chargers when reference data is down", async () => {

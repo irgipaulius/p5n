@@ -187,8 +187,8 @@ export function ocmFeature(raw: unknown, operators?: OperatorMap): OverlayFeatur
   const lat = num(a?.Latitude);
   const lng = num(a?.Longitude);
   if (id == null || lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  // OCM lists unlocated chargers at 0,0 ("Null Island", in the Gulf of Guinea).
-  if (lat === 0 && lng === 0) return null;
+  // OCM lists unlocated chargers at or next to 0,0 ("Null Island", in the Gulf of Guinea).
+  if (Math.abs(lat) < 0.01 && Math.abs(lng) < 0.01) return null;
   const usage = num(poi.UsageTypeID);
   if (usage == null || !(usage in OCM_USAGE_LABELS)) return null;
   const status = num(poi.StatusTypeID);
