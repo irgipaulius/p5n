@@ -30,6 +30,7 @@ import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { placeLoadError } from "./place-error";
+import { clearOfCard, offsetFor, type MapView } from "./card-clearance";
 import { SCRAPE_POLL_MS, shouldPollScrape } from "./scrape-poll";
 import { canShowInstallButton, promptInstall, watchInstallPrompt } from "./install-app";
 import { evChargerPresenter } from "./ev-charger-detail";
@@ -304,13 +305,13 @@ export function mountApp(root: HTMLElement): void {
       const typeInt = typeToInt(String(data.type || "P"));
       if (data.lat != null && data.lng != null) {
         p5n.selectPin({ id: placeId, lat: data.lat, lng: data.lng, t: typeInt });
-        if (opts.flyTo !== false) {
-          p5n.map.flyTo({ center: [data.lng, data.lat], zoom: 14, duration: 700 });
-        }
       }
       detailEl.innerHTML = renderPlaceDetail(data, attributes, typeInt);
       initPlaceDetailPanel(detailEl, data);
       detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
+      if (data.lat != null && data.lng != null) {
+        revealAboveCard(data.lng, data.lat, opts.flyTo !== false);
+      }
     } catch (err) {
       const failure = placeLoadError(err);
       detailEl.innerHTML = `<header class="detail-head"><h2>${escapeHtml(failure.title)}</h2><button class="btn-icon" id="btn-close-detail" aria-label="Close">✕</button></header><p class="muted">${escapeHtml(failure.text)}</p>`;
@@ -318,6 +319,33 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+
+  function mapView(): MapView {
+    const r = mapEl.getBoundingClientRect();
+    const bar = root.querySelector(".top-bar")?.getBoundingClientRect();
+    return { width: r.width, height: r.height, topInset: bar ? bar.bottom - r.top + 8 : 64 };
+  }
+
+  /**
+   * Bring a spot into view without leaving it under its own card.
+   * `fly` re-centres on it at street level; otherwise the map only moves if the card covers it.
+   */
+  function revealAboveCard(lng: number, lat: number, fly: boolean): void {
+    // Measure after layout so the card has its real height.
+    requestAnimationFrame(() => {
+      const view = mapView();
+      const mr = mapEl.getBoundingClientRect();
+      const cr = detailEl.getBoundingClientRect();
+      const card = { left: cr.left - mr.left, top: cr.top - mr.top, width: cr.width, height: cr.height };
+      const at = fly ? { x: view.width / 2, y: view.height / 2 } : p5n.map.project([lng, lat]);
+      const target = clearOfCard(at, view, detailEl.classList.contains("open") ? card : null);
+      if (fly) {
+        p5n.map.flyTo({ center: [lng, lat], zoom: 14, duration: 700, offset: offsetFor(target, view) });
+      } else if (target) {
+        p5n.map.easeTo({ center: [lng, lat], offset: offsetFor(target, view), duration: 350 });
+      }
+    });
+  }
 
   function syncNetworkModeUi(): void {
     evModeOnly.checked = networkMode === "only";
@@ -413,6 +441,7 @@ export function mountApp(root: HTMLElement): void {
     detailEl.innerHTML = renderOverlayDetail(f, evChargerPresenter);
     detailEl.scrollTop = 0;
     detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
+    revealAboveCard(f.lng, f.lat, false);
   }
 
   p5n.onPinClick(async (pin) => {
