@@ -3,15 +3,21 @@ import {
   P5nMap,
   TYPE_LABELS,
   attrIcon,
+  EV_DEFAULT_PLUGS,
+  EV_PLUGS,
   evChargerStyle,
+  featureHasPlugs,
   installOverlayLayer,
   loadHiddenOperators,
   loadNetworkMode,
+  loadSelectedPlugs,
   operatorChips,
   operatorIsFiltered,
   operatorIsHidden,
   saveHiddenOperators,
   saveNetworkMode,
+  saveSelectedPlugs,
+  type EvPlugId,
   type NetworkMode,
   typeIconSvg,
   typeToInt,
@@ -91,7 +97,7 @@ export function mountApp(root: HTMLElement): void {
             <span class="ev-chip-bolt" aria-hidden="true">⚡</span>
             <span>EV chargers</span>
           </label>
-          <p class="ev-layer-note">Public Type 2 only, from zoom 11. Amber bolts are missing from Spain's official register.</p>
+          <p class="ev-layer-note">Public chargers from zoom 11. Type 2 by default. Amber bolts are missing from Spain's official register.</p>
           <div id="ev-hide-networks" hidden>
             <h4>Networks</h4>
             <div class="chip-grid ev-mode-toggle" role="group" aria-label="Network filter">
@@ -106,6 +112,8 @@ export function mountApp(root: HTMLElement): void {
             </div>
             <p class="ev-layer-note" id="ev-hide-empty">Networks appear once chargers load.</p>
             <div class="chip-grid" id="ev-operator-filters"></div>
+            <h4>Sockets</h4>
+            <div class="chip-grid" id="ev-plug-filters"></div>
           </div>
         </section>
         <section class="drawer-section">
@@ -173,6 +181,7 @@ export function mountApp(root: HTMLElement): void {
   const evModeHide = root.querySelector("#ev-network-hide") as HTMLInputElement;
   const evModeOnlyChip = root.querySelector("#ev-mode-only") as HTMLElement;
   const evModeHideChip = root.querySelector("#ev-mode-hide") as HTMLElement;
+  const evPlugFiltersEl = root.querySelector("#ev-plug-filters") as HTMLElement;
   const adminWrap = root.querySelector("#admin-wrap") as HTMLElement;
   const btnAdminToggle = root.querySelector("#btn-admin-toggle") as HTMLButtonElement;
   const btnInstall = root.querySelector("#btn-install") as HTMLButtonElement;
@@ -186,6 +195,7 @@ export function mountApp(root: HTMLElement): void {
   const p5n = new P5nMap(mapEl, { apiBase: API_BASE, dark: true });
   let hiddenOperators = loadHiddenOperators();
   let networkMode: NetworkMode = loadNetworkMode();
+  let selectedPlugs: EvPlugId[] = loadSelectedPlugs();
   let openOverlay: OverlayFeature | null = null;
   let evFeatures: OverlayFeature[] = [];
 
@@ -319,9 +329,43 @@ export function mountApp(root: HTMLElement): void {
     networkMode = mode;
     saveNetworkMode(mode);
     syncNetworkModeUi();
+  renderPlugChips();
     evChargers.setNetworkFilter(networkMode, hiddenOperators);
     renderOperatorChips(evFeatures);
     if (openOverlay && operatorIsFiltered(openOverlay.props.operator, hiddenOperators, networkMode)) closeDetail();
+  }
+
+
+  function renderPlugChips(): void {
+    evPlugFiltersEl.innerHTML = "";
+    for (const plug of EV_PLUGS) {
+      const label = document.createElement("label");
+      label.className = "chip";
+      const on = selectedPlugs.includes(plug.id);
+      if (on) label.classList.add("active");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = on;
+      input.setAttribute("aria-label", plug.label);
+      input.addEventListener("change", () => {
+        const next = new Set(selectedPlugs);
+        if (input.checked) next.add(plug.id);
+        else next.delete(plug.id);
+        applyPlugFilter([...next]);
+      });
+      const span = document.createElement("span");
+      span.textContent = plug.label;
+      label.append(input, span);
+      evPlugFiltersEl.appendChild(label);
+    }
+  }
+
+  function applyPlugFilter(ids: EvPlugId[]): void {
+    selectedPlugs = ids;
+    saveSelectedPlugs(ids);
+    evChargers.setPlugFilter(ids);
+    renderPlugChips();
+    if (openOverlay && !featureHasPlugs(openOverlay.props.plugs, ids)) closeDetail();
   }
 
   function renderOperatorChips(features: OverlayFeature[]): void {
@@ -607,12 +651,14 @@ export function mountApp(root: HTMLElement): void {
   evModeOnly.addEventListener("change", () => { if (evModeOnly.checked) setNetworkMode("only"); });
   evModeHide.addEventListener("change", () => { if (evModeHide.checked) setNetworkMode("hide"); });
   syncNetworkModeUi();
+  renderPlugChips();
 
   evToggle.addEventListener("change", () => {
     const on = evToggle.checked;
     chipEv.classList.toggle("active", on);
     evHideBox.hidden = !on;
     evChargers.setNetworkFilter(networkMode, hiddenOperators);
+    evChargers.setPlugFilter(selectedPlugs);
     evChargers.setEnabled(on);
     if (!on) {
       if (detailEl.querySelector(".overlay-attribution")) closeDetail();
@@ -652,8 +698,13 @@ export function mountApp(root: HTMLElement): void {
     saveHiddenOperators([]);
     saveNetworkMode("hide");
     syncNetworkModeUi();
+  renderPlugChips();
     evChargers.setNetworkFilter("hide", []);
+    selectedPlugs = [...EV_DEFAULT_PLUGS];
+    saveSelectedPlugs(selectedPlugs);
+    evChargers.setPlugFilter(selectedPlugs);
     renderOperatorChips([]);
+    renderPlugChips();
     evHintEl.hidden = true;
     evHintEl.textContent = "";
     p5n.clearFilteredPins();

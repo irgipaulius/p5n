@@ -5,8 +5,11 @@ import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./st
 import {
   HIDDEN_EV_OPERATORS_KEY,
   EV_NETWORK_MODE_KEY,
+  EV_PLUGS_KEY,
   loadHiddenOperators,
   loadNetworkMode,
+  loadSelectedPlugs,
+  saveSelectedPlugs,
   operatorChips,
   operatorIsFiltered,
   operatorIsHidden,
@@ -119,5 +122,10 @@ describe("hide-network helpers", () => {
     assert.equal(mem.get(EV_NETWORK_MODE_KEY), "only");
     assert.equal(loadNetworkMode(storage), "only");
     assert.equal(loadNetworkMode({ getItem: () => null }), "hide");
+    saveSelectedPlugs(["ccs2"], storage);
+    assert.equal(mem.get(EV_PLUGS_KEY), JSON.stringify(["ccs2"]));
+    assert.deepEqual(loadSelectedPlugs(storage), ["ccs2"]);
+    assert.deepEqual(loadSelectedPlugs({ getItem: () => null }), ["type2-socket", "type2-tethered"]);
+    assert.deepEqual(loadSelectedPlugs({ getItem: () => JSON.stringify(["nope"]) }), ["type2-socket", "type2-tethered"]);
   });
 });

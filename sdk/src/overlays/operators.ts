@@ -1,4 +1,7 @@
+import { EV_DEFAULT_PLUGS, isEvPlugId, type EvPlugId } from "../../../shared/ev-chargers";
 import type { OverlayFeature } from "../../../shared/overlays";
+
+export const EV_PLUGS_KEY = "p5n:ev-chargers:plugs";
 
 export const HIDDEN_EV_OPERATORS_KEY = "p5n:ev-chargers:hide-networks";
 export const EV_NETWORK_MODE_KEY = "p5n:ev-chargers:network-mode";
@@ -125,6 +128,26 @@ export function loadNetworkMode(storage: Pick<Storage, "getItem"> | null = defau
 export function saveNetworkMode(mode: NetworkMode, storage: Pick<Storage, "setItem"> | null = defaultStorage()): void {
   try {
     storage?.setItem(EV_NETWORK_MODE_KEY, mode === "only" ? "only" : "hide");
+  } catch {
+    /* private mode or missing storage */
+  }
+}
+
+export function loadSelectedPlugs(storage: Pick<Storage, "getItem"> | null = defaultStorage()): EvPlugId[] {
+  try {
+    const raw = storage?.getItem(EV_PLUGS_KEY);
+    if (!raw) return [...EV_DEFAULT_PLUGS];
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value) || !value.every((x) => typeof x === "string" && isEvPlugId(x))) return [...EV_DEFAULT_PLUGS];
+    return [...new Set(value)];
+  } catch {
+    return [...EV_DEFAULT_PLUGS];
+  }
+}
+
+export function saveSelectedPlugs(ids: readonly string[], storage: Pick<Storage, "setItem"> | null = defaultStorage()): void {
+  try {
+    storage?.setItem(EV_PLUGS_KEY, JSON.stringify(ids.filter((id) => isEvPlugId(id))));
   } catch {
     /* private mode or missing storage */
   }

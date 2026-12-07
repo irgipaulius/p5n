@@ -621,6 +621,8 @@ export {
   HIDDEN_EV_OPERATORS_KEY,
   loadHiddenOperators,
   loadNetworkMode,
+  loadSelectedPlugs,
+  saveSelectedPlugs,
   operatorChips,
   operatorIsFiltered,
   operatorIsHidden,
@@ -634,6 +636,8 @@ export {
 export type { OverlayStyle } from "./overlays/style";
 export { evChargerStyle } from "./layers/ev-chargers";
 export { OVERLAY_LAYERS, type OverlayFeature } from "../../shared/overlays";
+export { EV_DEFAULT_PLUGS, EV_PLUGS, featureHasPlugs, type EvPlugId } from "../../shared/ev-chargers";
+
 export * from "./colors";
 export { typeIconSvg, attrIcon, ATTR_ICONS } from "./icons/pin-icons";
 export * from "./types";

@@ -5,6 +5,7 @@
  */
 import type maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as MaplibreMap } from "maplibre-gl";
+import { EV_DEFAULT_PLUGS, featureHasPlugs } from "../../../shared/ev-chargers";
 import {
   overlayTilePath,
   tileZoomForView,
@@ -31,6 +32,8 @@ export type OverlayController = {
   select: (id: string | null) => void;
   /** Apply the network filter (hide or only-show). Re-paints immediately. */
   setNetworkFilter: (mode: NetworkMode, names: string[]) => void;
+  /** Which socket types to show. A charger is kept if it has any of them. */
+  setPlugFilter: (ids: string[]) => void;
   destroy: () => void;
 };
 
@@ -72,6 +75,7 @@ export function installOverlayLayer(
   let selected: string | null = null;
   let hiddenOperators: string[] = [];
   let networkMode: NetworkMode = "hide";
+  let plugIds: readonly string[] = EV_DEFAULT_PLUGS;
   let lastTiles: OverlayTileResponse[] = [];
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let abort: AbortController | null = null;
@@ -93,9 +97,10 @@ export function installOverlayLayer(
   const paint = (tiles: OverlayTileResponse[]): void => {
     lastTiles = tiles;
     const { features, capped } = mergeOverlayTiles(tiles);
-    const shown = hiddenOperators.length
-      ? features.filter((f) => !operatorIsFiltered(f.props.operator, hiddenOperators, networkMode))
-      : features;
+    const shown = features.filter((f) => {
+      if (hiddenOperators.length && operatorIsFiltered(f.props.operator, hiddenOperators, networkMode)) return false;
+      return featureHasPlugs(f.props.plugs, plugIds);
+    });
     byId.clear();
     for (const f of shown) byId.set(f.id, f);
     source()?.setData(overlayGeoJson(shown, (f) => style.properties(f)));
@@ -219,6 +224,10 @@ export function installOverlayLayer(
     setNetworkFilter(mode: NetworkMode, names: string[]) {
       networkMode = mode;
       hiddenOperators = names;
+      if (enabled) paint(lastTiles);
+    },
+    setPlugFilter(ids: string[]) {
+      plugIds = ids;
       if (enabled) paint(lastTiles);
     },
     destroy() {

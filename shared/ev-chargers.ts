@@ -98,7 +98,9 @@ export function parsePlugs(value: unknown): EvPlug[] {
 export function featureHasPlugs(plugs: unknown, ids: readonly string[]): boolean {
   if (!ids.length) return false;
   const want = new Set(ids);
-  return parsePlugs(plugs).some((p) => want.has(p.id));
+  const parsed = parsePlugs(plugs);
+  if (!parsed.length) return ids.some((id) => id === "type2-socket" || id === "type2-tethered");
+  return parsed.some((p) => want.has(p.id));
 }
 
 export function isDefaultPlugs(ids: readonly string[]): boolean {
