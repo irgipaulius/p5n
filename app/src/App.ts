@@ -29,6 +29,7 @@ import maplibregl from "maplibre-gl";
 import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
+import { SCRAPE_POLL_MS, shouldPollScrape } from "./scrape-poll";
 import { canShowInstallButton, promptInstall, watchInstallPrompt } from "./install-app";
 import { evChargerPresenter } from "./ev-charger-detail";
 import { renderOverlayDetail } from "./overlay-detail";
@@ -265,7 +266,9 @@ export function mountApp(root: HTMLElement): void {
               : "ready — pan to explore";
     await refreshStats();
     await refreshScrapeHere();
-    window.setInterval(() => void refreshScrapeHere(), 3000);
+    window.setInterval(() => {
+      if (shouldPollScrape(scrapePanelState())) void refreshScrapeHere();
+    }, SCRAPE_POLL_MS);
     if (baking) startBakePoll();
     await loadAttributes();
     buildTypeFilters();
@@ -627,6 +630,7 @@ export function mountApp(root: HTMLElement): void {
   btnAdminToggle.addEventListener("click", () => {
     const open = adminWrap.classList.toggle("open");
     btnAdminToggle.setAttribute("aria-expanded", String(open));
+    if (open) void refreshScrapeHere();
   });
 
   watchInstallPrompt(() => {
@@ -727,6 +731,14 @@ export function mountApp(root: HTMLElement): void {
   function hem(v: number, pos: string, neg: string): string {
     const n = Math.abs(Number(v) || 0);
     return n.toFixed(2) + "°" + (v >= 0 ? pos : neg);
+  }
+
+  function scrapePanelState(): { tabHidden: boolean; phone: boolean; panelOpen: boolean } {
+    return {
+      tabHidden: document.hidden,
+      phone: window.matchMedia("(max-width: 640px)").matches,
+      panelOpen: adminWrap.classList.contains("open"),
+    };
   }
 
   async function refreshScrapeHere(): Promise<void> {
