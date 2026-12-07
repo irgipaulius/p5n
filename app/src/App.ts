@@ -80,7 +80,6 @@ export function mountApp(root: HTMLElement): void {
           <span class="scrape-here" id="scrape-here"></span>
           <span class="bake-status" id="bake-status"></span>
         </div>
-        <div class="float float-log glass" id="log"></div>
       </div>
 
       <aside class="float float-drawer glass" id="drawer" aria-hidden="true">
@@ -155,7 +154,6 @@ export function mountApp(root: HTMLElement): void {
 
   const mapEl = root.querySelector("#map") as HTMLElement;
   const statsEl = root.querySelector("#stats") as HTMLElement;
-  const logEl = root.querySelector("#log") as HTMLElement;
   const detailEl = root.querySelector("#detail") as HTMLElement;
   const statusEl = root.querySelector("#status") as HTMLElement;
   const scrapeHereEl = root.querySelector("#scrape-here") as HTMLElement;
@@ -961,46 +959,6 @@ export function mountApp(root: HTMLElement): void {
         bakeStatusEl.className = "bake-status bake-error";
         btnBake.disabled = false;
       });
-  });
-
-  const es = new EventSource(`${API_BASE}/api/stream`);
-  es.addEventListener("log", (ev) => {
-    const e = JSON.parse((ev as MessageEvent).data) as { message: string; created_at: string; level?: string };
-    if (e.level === "pin") return;
-    const line = document.createElement("div");
-    line.textContent = `${e.created_at.slice(11, 19)} ${e.message}`;
-    if (e.level === "error") line.className = "log-error";
-    logEl.prepend(line);
-    while (logEl.childElementCount > 30) logEl.lastElementChild?.remove();
-  });
-  es.addEventListener("place", (ev) => {
-    const pin = JSON.parse((ev as MessageEvent).data) as PinFeature;
-    if (!p5n.addLivePinIfVisible(pin)) return;
-    statusEl.textContent = `+ ${pin.name ?? pin.id}`;
-  });
-  es.addEventListener("hello", (ev) => {
-    const data = JSON.parse((ev as MessageEvent).data) as {
-      scrape?: { lat: number; lng: number } | null;
-    };
-    if (data.scrape) p5n.setScrapePosition(data.scrape);
-    void refreshStats();
-  });
-  es.addEventListener("scrape", (ev) => {
-    const data = JSON.parse((ev as MessageEvent).data) as { lat?: number; lng?: number } | null;
-    if (data && typeof data.lat === "number" && typeof data.lng === "number") {
-      p5n.setScrapePosition({ lat: data.lat, lng: data.lng });
-    } else {
-      p5n.setScrapePosition(null);
-    }
-  });
-  es.addEventListener("stats", (ev) => {
-    const data = JSON.parse((ev as MessageEvent).data);
-    if (!(data as { state?: unknown }).state) return;
-    applyStats(data);
-    const st = (data as { state?: { last_scrape_lat?: number | null; last_scrape_lng?: number | null } }).state;
-    if (st?.last_scrape_lat != null && st?.last_scrape_lng != null) {
-      p5n.setScrapePosition({ lat: st.last_scrape_lat, lng: st.last_scrape_lng });
-    }
   });
 }
 
