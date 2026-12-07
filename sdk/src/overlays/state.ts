@@ -1,3 +1,5 @@
+import { featureHasPlugs } from "../../../shared/ev-chargers";
+import { operatorIsFiltered, type NetworkMode } from "./operators";
 import { tileKey, type OverlayFeature, type OverlayTileResponse, type TileCoord } from "../../../shared/overlays";
 
 const MAX_SESSION_TILES = 128;
@@ -49,4 +51,17 @@ export function overlayGeoJson(features: OverlayFeature[], props: (f: OverlayFea
       properties: { ...props(f), fid: f.id },
     })),
   };
+}
+
+/** The features the network and socket filters leave visible. */
+export function shownOverlayFeatures(
+  features: OverlayFeature[],
+  hiddenOperators: readonly string[],
+  mode: NetworkMode,
+  plugIds: readonly string[],
+): OverlayFeature[] {
+  return features.filter((f) => {
+    if (hiddenOperators.length && operatorIsFiltered(f.props.operator, hiddenOperators, mode)) return false;
+    return featureHasPlugs(f.props.plugs, plugIds);
+  });
 }

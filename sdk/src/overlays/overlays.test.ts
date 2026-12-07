@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { OVERLAY_LAYERS, overlayTilePath, parseOverlayTilePath, tileZoomForView, type OverlayFeature, type OverlayTileResponse } from "../../../shared/overlays.ts";
-import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./state.ts";
+import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson, shownOverlayFeatures } from "./state.ts";
 import {
   HIDDEN_EV_OPERATORS_KEY,
   EV_NETWORK_MODE_KEY,
@@ -127,5 +127,18 @@ describe("hide-network helpers", () => {
     assert.deepEqual(loadSelectedPlugs(storage), ["ccs2"]);
     assert.deepEqual(loadSelectedPlugs({ getItem: () => null }), ["type2-socket", "type2-tethered"]);
     assert.deepEqual(loadSelectedPlugs({ getItem: () => JSON.stringify(["nope"]) }), ["type2-socket", "type2-tethered"]);
+  });
+});
+
+describe("what the filters leave visible", () => {
+  const f = (id: string, operator: string, plug: string): OverlayFeature =>
+    feature(id, { props: { operator, plugs: [{ id: plug, n: 1 }] } });
+  const all = [f("a", "Zunder", "type2-socket"), f("b", "Tesla", "chademo"), f("c", "Iberdrola", "ccs2")];
+  it("applies the network and socket filters together", () => {
+    assert.deepEqual(shownOverlayFeatures(all, [], "hide", ["type2-socket", "ccs2"]).map((x) => x.id), ["a", "c"]);
+    assert.deepEqual(shownOverlayFeatures(all, ["tesla"], "only", ["chademo"]).map((x) => x.id), ["b"]);
+  });
+  it("can leave nothing, which is what the empty state reports", () => {
+    assert.equal(shownOverlayFeatures(all, ["nobody"], "only", ["type2-socket"]).length, 0);
   });
 });

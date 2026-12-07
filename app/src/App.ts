@@ -30,6 +30,7 @@ import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { placeLoadError } from "./place-error";
+import { emptyState } from "./empty-state";
 import { clearOfCard, offsetFor, type MapView } from "./card-clearance";
 import { SCRAPE_POLL_MS, shouldPollScrape } from "./scrape-poll";
 import { canShowInstallButton, promptInstall, watchInstallPrompt } from "./install-app";
@@ -64,6 +65,10 @@ export function mountApp(root: HTMLElement): void {
       </header>
       <p class="search-meta" id="search-meta" aria-live="polite"></p>
       <p class="ev-hint" id="ev-hint" hidden aria-live="polite"></p>
+      <div class="empty-state glass" id="empty-state" hidden role="status">
+        <span id="empty-msg"></span>
+        <button type="button" class="btn" id="empty-action"></button>
+      </div>
 
 
       <button type="button" class="float float-admin-toggle glass mobile-only" id="btn-admin-toggle" aria-expanded="false" aria-label="Scraper &amp; log">
@@ -175,6 +180,9 @@ export function mountApp(root: HTMLElement): void {
   const evToggle = root.querySelector("#ev-chargers") as HTMLInputElement;
   const chipEv = root.querySelector("#chip-ev") as HTMLElement;
   const evHintEl = root.querySelector("#ev-hint") as HTMLElement;
+  const emptyEl = root.querySelector("#empty-state") as HTMLElement;
+  const emptyMsg = root.querySelector("#empty-msg") as HTMLElement;
+  const emptyAction = root.querySelector("#empty-action") as HTMLButtonElement;
   const evHideBox = root.querySelector("#ev-hide-networks") as HTMLElement;
   const evHideEmpty = root.querySelector("#ev-hide-empty") as HTMLElement;
   const evOperatorFiltersEl = root.querySelector("#ev-operator-filters") as HTMLElement;
@@ -199,10 +207,16 @@ export function mountApp(root: HTMLElement): void {
   let selectedPlugs: EvPlugId[] = loadSelectedPlugs();
   let openOverlay: OverlayFeature | null = null;
   let evFeatures: OverlayFeature[] = [];
+  let evCounts = { shown: 0, total: 0 };
+  let spotsShown: number | null = null;
 
   const evChargers = installOverlayLayer(p5n.map, API_BASE, OVERLAY_LAYERS["ev-chargers"], evChargerStyle, {
     onSelect: (f) => openOverlayFeature(f),
     onFeatures: (features) => renderOperatorChips(features),
+    onShown: (shown, total) => {
+      evCounts = { shown, total };
+      renderEmptyState();
+    },
     onHint(hint: OverlayHint) {
       if (!hint) {
         evHintEl.hidden = true;
@@ -319,6 +333,40 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+
+  function renderEmptyState(): void {
+    const s = emptyState({
+      spotsFiltered: hasAdvancedFilters() || selectedTypes.size < Object.keys(TYPE_LABELS).length,
+      spotsShown: selectedTypes.size === 0 ? 0 : spotsShown,
+      evOn: evToggle.checked,
+      evTotal: evCounts.total,
+      evShown: evCounts.shown,
+    });
+    emptyEl.hidden = !s;
+    emptyEl.dataset.kind = s?.kind ?? "";
+    emptyMsg.textContent = s?.message ?? "";
+    emptyAction.textContent = s?.action ?? "";
+  }
+
+  emptyAction.addEventListener("click", () => {
+    if (emptyEl.dataset.kind === "ev") showAllChargers();
+    else clearSpotFilters();
+  });
+
+  /** Undo every charger filter so whatever is loaded in view shows. */
+  function showAllChargers(): void {
+    hiddenOperators = [];
+    saveHiddenOperators([]);
+    networkMode = "hide";
+    saveNetworkMode("hide");
+    syncNetworkModeUi();
+    selectedPlugs = EV_PLUGS.map((p) => p.id);
+    saveSelectedPlugs(selectedPlugs);
+    evChargers.setNetworkFilter("hide", []);
+    evChargers.setPlugFilter(selectedPlugs);
+    renderOperatorChips(evFeatures);
+    renderPlugChips();
+  }
 
   function mapView(): MapView {
     const r = mapEl.getBoundingClientRect();
@@ -564,6 +612,8 @@ export function mountApp(root: HTMLElement): void {
     p5n.clearFilteredPins();
     p5n.filterTypes(selectedTypes.size ? [...selectedTypes] : []);
     searchMeta.textContent = "";
+    spotsShown = null;
+    renderEmptyState();
     void p5n.loadViewportPins();
   }
 
@@ -580,6 +630,8 @@ export function mountApp(root: HTMLElement): void {
 
     const results: PinFeature[] = [];
     searchMeta.textContent = "searching…";
+    spotsShown = null;
+    renderEmptyState();
     p5n.showFilteredPins([]);
 
     try {
@@ -614,6 +666,8 @@ export function mountApp(root: HTMLElement): void {
     p5n.showFilteredPins(typed);
     p5n.filterTypes(selectedTypes.size ? [...selectedTypes] : []);
     searchMeta.textContent = typed.length ? `${typed.length} in view` : "none in view";
+    spotsShown = typed.length;
+    renderEmptyState();
   }
 
   function updateStarUi(): void {
@@ -704,7 +758,7 @@ export function mountApp(root: HTMLElement): void {
     drawer.setAttribute("aria-hidden", String(!open));
   });
   root.querySelector("#btn-close-drawer")!.addEventListener("click", closeDrawer);
-  root.querySelector("#btn-clear-filters")!.addEventListener("click", () => {
+  function clearSpotFilters(): void {
     selectedAttrs.clear();
     attrFiltersEl.querySelectorAll<HTMLInputElement>("input").forEach((el) => {
       el.checked = false;
@@ -720,6 +774,14 @@ export function mountApp(root: HTMLElement): void {
     updateStarUi();
     hasPhotosEl.checked = false;
     chipPhotos.classList.remove("active");
+    p5n.clearFilteredPins();
+    p5n.filterTypes([...selectedTypes]);
+    searchMeta.textContent = "";
+    searchInput.value = "";
+    applyFilters();
+  }
+
+  function clearChargerFilters(): void {
     evToggle.checked = false;
     chipEv.classList.remove("active");
     evChargers.setEnabled(false);
@@ -729,7 +791,7 @@ export function mountApp(root: HTMLElement): void {
     saveHiddenOperators([]);
     saveNetworkMode("hide");
     syncNetworkModeUi();
-  renderPlugChips();
+    renderPlugChips();
     evChargers.setNetworkFilter("hide", []);
     selectedPlugs = [...EV_DEFAULT_PLUGS];
     saveSelectedPlugs(selectedPlugs);
@@ -738,11 +800,11 @@ export function mountApp(root: HTMLElement): void {
     renderPlugChips();
     evHintEl.hidden = true;
     evHintEl.textContent = "";
-    p5n.clearFilteredPins();
-    p5n.filterTypes([...selectedTypes]);
-    searchMeta.textContent = "";
-    searchInput.value = "";
-    applyFilters();
+  }
+
+  root.querySelector("#btn-clear-filters")!.addEventListener("click", () => {
+    clearChargerFilters();
+    clearSpotFilters();
   });
 
   async function post(path: string): Promise<Record<string, unknown>> {

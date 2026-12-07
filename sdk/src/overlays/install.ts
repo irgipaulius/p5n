@@ -5,7 +5,7 @@
  */
 import type maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as MaplibreMap } from "maplibre-gl";
-import { EV_DEFAULT_PLUGS, featureHasPlugs } from "../../../shared/ev-chargers";
+import { EV_DEFAULT_PLUGS } from "../../../shared/ev-chargers";
 import {
   overlayTilePath,
   tileZoomForView,
@@ -15,8 +15,8 @@ import {
   type OverlayTileResponse,
   type TileCoord,
 } from "../../../shared/overlays";
-import { operatorIsFiltered, type NetworkMode } from "./operators";
-import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./state";
+import type { NetworkMode } from "./operators";
+import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson, shownOverlayFeatures } from "./state";
 import { overlaySourceId, type OverlayStyle } from "./style";
 
 export const OVERLAY_MOVE_DEBOUNCE_MS = 300;
@@ -42,6 +42,8 @@ export type OverlayOptions = {
   onSelect?: (feature: OverlayFeature) => void;
   /** Every feature in the loaded tiles, including ones hidden by the network filter. */
   onFeatures?: (features: OverlayFeature[]) => void;
+  /** After each paint: how many features the filters leave visible, and how many loaded. */
+  onShown?: (shown: number, total: number) => void;
 };
 
 /** Viewport tiles, nearest to the centre first when there are too many. */
@@ -91,16 +93,14 @@ export function installOverlayLayer(
 
   const clear = (): void => {
     byId.clear();
+    opts.onShown?.(0, 0);
     source()?.setData({ type: "FeatureCollection", features: [] });
   };
 
   const paint = (tiles: OverlayTileResponse[]): void => {
     lastTiles = tiles;
     const { features, capped } = mergeOverlayTiles(tiles);
-    const shown = features.filter((f) => {
-      if (hiddenOperators.length && operatorIsFiltered(f.props.operator, hiddenOperators, networkMode)) return false;
-      return featureHasPlugs(f.props.plugs, plugIds);
-    });
+    const shown = shownOverlayFeatures(features, hiddenOperators, networkMode, plugIds);
     byId.clear();
     for (const f of shown) byId.set(f.id, f);
     source()?.setData(overlayGeoJson(shown, (f) => style.properties(f)));
@@ -109,6 +109,7 @@ export function installOverlayLayer(
       if (map.getSource(sourceId)) style.setSelected(map, sourceId, null);
     }
     opts.onFeatures?.(features);
+    opts.onShown?.(shown.length, features.length);
     hint(capped ? "zoom-in-for-more" : null);
   };
 
