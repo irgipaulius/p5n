@@ -180,6 +180,11 @@ describe("Open Charge Map adapter", () => {
     assert.equal(failed.sources.ocm, "error");
     assert.equal(ocmCalls.filter((r) => r.url.includes("/poi/")).length, 2, "one retry, not a loop");
   });
+  it("ignores chargers OCM places at 0,0", () => {
+    const unlocated = { ...(OCM_RAW[2] as any), ID: 1, AddressInfo: { ...(OCM_RAW[2] as any).AddressInfo, Latitude: 0, Longitude: 0 } };
+    assert.equal(ocmFeature(unlocated), null);
+    assert.ok(ocmFeature(OCM_RAW[2]));
+  });
   it("still returns chargers when reference data is down", async () => {
     refStatus = 500;
     const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
