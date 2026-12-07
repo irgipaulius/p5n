@@ -16,7 +16,7 @@ import {
 import { findEvChargers } from "../mcp-tools.ts";
 import { buildOverlayTile, featureTokens, handleOverlayTileRequest, mergeSources, nameTokens, type OverlaySource } from "./engine.ts";
 import { LAYERS } from "./layers.ts";
-import { buildOcmSearchParams, ocmFeature, ocmFeatures } from "./sources/ocm-chargers.ts";
+import { buildOcmSearchParams, clearOcmOperatorCache, loadOcmOperators, ocmFeature, ocmFeatures } from "./sources/ocm-chargers.ts";
 import { snapshotMemory, snapshotSource } from "./sources/snapshot.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./testdata/${name}`, import.meta.url), "utf8"));
@@ -41,9 +41,15 @@ const cache = new Map<string, string>();
 };
 let ocmCalls: Request[] = [];
 let ocmStatus = 200;
+let refStatus = 200;
+const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Title: "Tesla" }] };
 (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
   const req = new Request(input, init);
   ocmCalls.push(req);
+  if (req.url.includes("referencedata")) {
+    if (refStatus !== 200) return new Response("no", { status: refStatus });
+    return new Response(JSON.stringify(OCM_OPERATORS), { headers: { "content-type": "application/json" } });
+  }
   if (ocmStatus !== 200) return new Response("no", { status: ocmStatus });
   return new Response(JSON.stringify(OCM_RAW), { headers: { "content-type": "application/json" } });
 };
@@ -72,8 +78,10 @@ const ctx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException
 beforeEach(() => {
   cache.clear();
   snapshotMemory.clear();
+  clearOcmOperatorCache();
   ocmCalls = [];
   ocmStatus = 200;
+  refStatus = 200;
 });
 
 describe("overlay tile paths and math", () => {
@@ -116,9 +124,30 @@ describe("Open Charge Map adapter", () => {
     assert.equal(p.get("connectiontypeid"), "25,1036");
     assert.equal(p.get("usagetypeid"), "1,4,5,7");
     await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "secret-key", TILES: officialBucket() } as any);
-    assert.equal(ocmCalls.length, 1);
-    assert.ok(!ocmCalls[0].url.includes("secret-key"));
-    assert.equal(ocmCalls[0].headers.get("x-api-key"), "secret-key");
+    const poi = ocmCalls.filter((r) => r.url.includes("/poi/"));
+    const ref = ocmCalls.filter((r) => r.url.includes("referencedata"));
+    assert.equal(poi.length, 1);
+    assert.equal(ref.length, 1);
+    assert.ok(!poi[0].url.includes("secret-key") && !ref[0].url.includes("secret-key"));
+    assert.equal(poi[0].headers.get("x-api-key"), "secret-key");
+    assert.equal(ref[0].headers.get("x-api-key"), "secret-key");
+  });
+  it("fills operator from cached reference data when compact mode omits the name", async () => {
+    assert.equal(ocmFeature(OCM_RAW[1])!.props.operator, null);
+    assert.equal(ocmFeature(OCM_RAW[1], new Map([[2246, "Acciona"]]))!.props.operator, "Acciona");
+    const withName = { ...(OCM_RAW[1] as object), OperatorID: 2246, OperatorInfo: { Title: "Tesla" } };
+    assert.equal(ocmFeature(withName, new Map([[2246, "Acciona"]]))!.props.operator, "Tesla", "a present name wins over the id map");
+    const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
+    assert.equal(tile.features.find((f) => f.id === "ocm:213037")?.props.operator, "Acciona");
+    ocmCalls = [];
+    await loadOcmOperators({ OCM_API_KEY: "k" } as any);
+    assert.equal(ocmCalls.length, 0, "the isolate memory cache avoids a second reference fetch");
+  });
+  it("still returns chargers when reference data is down", async () => {
+    refStatus = 500;
+    const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
+    assert.equal(tile.sources.ocm, "ok");
+    assert.equal(tile.features.find((f) => f.id === "ocm:213037")?.props.operator, null);
   });
 });
 
@@ -190,7 +219,8 @@ describe("overlay tile route", () => {
     assert.equal(second.headers.get("x-p5n-overlay-cache"), "HIT");
     const body = (await second.json()) as OverlayTileResponse;
     assert.equal(body.layer, EV_LAYER_ID);
-    assert.equal(ocmCalls.length, 1);
+    assert.equal(ocmCalls.filter((r) => r.url.includes("/poi/")).length, 1);
+    assert.equal(ocmCalls.filter((r) => r.url.includes("referencedata")).length, 1);
   });
 
   it("reuses a snapshot chunk across tiles in the same isolate", async () => {

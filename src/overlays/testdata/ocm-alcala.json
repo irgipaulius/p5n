@@ -2,7 +2,7 @@
   {"ID": 205154, "UsageTypeID": 4, "StatusTypeID": 50, "DateLastVerified": "2023-05-02T10:00:00Z",
    "AddressInfo": {"Title": "Mercadona Alcalá de Guadaíra", "AddressLine1": "Calle Duquesa de Talavera", "Town": "Alcalá de Guadaíra", "Latitude": 37.33874245447035, "Longitude": -5.851109997316257, "CountryID": 210},
    "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22, "Quantity": 4}]},
-  {"ID": 213037, "UsageTypeID": 5, "StatusTypeID": 50, "DateLastVerified": "2022-09-14T08:00:00Z",
+  {"ID": 213037, "UsageTypeID": 5, "StatusTypeID": 50, "OperatorID": 2246, "DateLastVerified": "2022-09-14T08:00:00Z",
    "AddressInfo": {"Title": "E.S. Zacatín", "Town": "Alcalá de Guadaíra", "Latitude": 37.35225702253645, "Longitude": -5.846770584155763, "CountryID": 210},
    "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22, "Quantity": 2}]},
   {"ID": 306204, "UsageTypeID": 1, "StatusTypeID": 50, "DateLastStatusUpdate": "2024-02-01T00:00:00Z",

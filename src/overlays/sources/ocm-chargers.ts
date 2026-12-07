@@ -5,6 +5,11 @@ import type { Env } from "../../types";
 import type { OverlaySource } from "../engine";
 
 const OCM_POI_URL = "https://api.openchargemap.io/v3/poi/";
+const OCM_REF_URL = "https://api.openchargemap.io/v3/referencedata/";
+/** Compact operator id→name map in the Cache API (not the bulky reference payload). */
+const OCM_OPERATORS_CACHE_URL = "https://ocm.internal/operators?v=1";
+const OCM_OPERATORS_TTL_SECONDS = 24 * 60 * 60;
+const OCM_OPERATORS_MEM_MS = 60 * 60 * 1000;
 const OCM_TIMEOUT_MS = 8000;
 export const OCM_MAX_RESULTS = 500;
 
@@ -58,10 +63,93 @@ function day(v: unknown): string | null {
   return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
 }
 
+export type OperatorMap = Map<number, string>;
+
+let operatorMem: { at: number; map: OperatorMap } | null = null;
+
+/** Clear the in-isolate operator cache (tests). */
+export function clearOcmOperatorCache(): void {
+  operatorMem = null;
+}
+
+function parseOperatorMap(raw: unknown): OperatorMap {
+  const map: OperatorMap = new Map();
+  if (Array.isArray(raw)) {
+    for (const item of raw) addOperator(map, item);
+    return map;
+  }
+  if (!raw || typeof raw !== "object") return map;
+  const operators = (raw as { Operators?: unknown }).Operators;
+  if (Array.isArray(operators)) {
+    for (const item of operators) addOperator(map, item);
+    return map;
+  }
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(k);
+    const title = str(v);
+    if (Number.isFinite(id) && title) map.set(id, title);
+  }
+  return map;
+}
+
+function addOperator(map: OperatorMap, item: unknown): void {
+  if (!item || typeof item !== "object") return;
+  const id = num((item as { ID?: unknown }).ID);
+  const title = str((item as { Title?: unknown }).Title);
+  if (id != null && title) map.set(id, title);
+}
+
+function compactOperators(map: OperatorMap): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, title] of map) out[String(id)] = title;
+  return out;
+}
+
+/** Operator names for compact OCM responses, from memory then Cache API then the reference endpoint. */
+export async function loadOcmOperators(env: Env): Promise<OperatorMap> {
+  const now = Date.now();
+  if (operatorMem && now - operatorMem.at < OCM_OPERATORS_MEM_MS) return operatorMem.map;
+
+  try {
+    const hit = await caches.default.match(OCM_OPERATORS_CACHE_URL);
+    if (hit) {
+      const map = parseOperatorMap(await hit.json());
+      if (map.size) {
+        operatorMem = { at: now, map };
+        return map;
+      }
+    }
+  } catch {
+    /* cache is optional */
+  }
+
+  const key = env.OCM_API_KEY?.trim();
+  if (!key) throw new Error("OCM_API_KEY is not set");
+  const resp = await fetch(OCM_REF_URL, {
+    headers: { "X-API-Key": key, Accept: "application/json", "User-Agent": "p5n-overlays/1.0" },
+    signal: AbortSignal.timeout(OCM_TIMEOUT_MS),
+  });
+  if (!resp.ok) throw new Error(`OCM referencedata HTTP ${resp.status}`);
+  const map = parseOperatorMap(await resp.json());
+  operatorMem = { at: now, map };
+  try {
+    await caches.default.put(
+      OCM_OPERATORS_CACHE_URL,
+      new Response(JSON.stringify(compactOperators(map)), {
+        headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${OCM_OPERATORS_TTL_SECONDS}` },
+      }),
+    );
+  } catch {
+    /* cache is optional */
+  }
+  return map;
+}
+
 type OcmPoi = {
   ID?: unknown;
   UsageTypeID?: unknown;
   StatusTypeID?: unknown;
+  OperatorID?: unknown;
   OperatorInfo?: { Title?: unknown } | null;
   DateLastVerified?: unknown;
   DateLastStatusUpdate?: unknown;
@@ -78,7 +166,7 @@ type OcmPoi = {
 };
 
 /** Normalize one OCM POI, or null when it is not a usable public Type 2 charger. */
-export function ocmFeature(raw: unknown): OverlayFeature | null {
+export function ocmFeature(raw: unknown, operators?: OperatorMap): OverlayFeature | null {
   if (!raw || typeof raw !== "object") return null;
   const poi = raw as OcmPoi;
   const id = num(poi.ID);
@@ -118,7 +206,7 @@ export function ocmFeature(raw: unknown): OverlayFeature | null {
     props: {
       kw,
       connectors,
-      operator: str(poi.OperatorInfo?.Title),
+      operator: str(poi.OperatorInfo?.Title) ?? (num(poi.OperatorID) != null ? (operators?.get(num(poi.OperatorID)!) ?? null) : null),
       access: OCM_USAGE_LABELS[usage],
       address,
       verified: day(poi.DateLastVerified),
@@ -127,12 +215,12 @@ export function ocmFeature(raw: unknown): OverlayFeature | null {
   };
 }
 
-export function ocmFeatures(raw: unknown): OverlayFeature[] {
+export function ocmFeatures(raw: unknown, operators?: OperatorMap): OverlayFeature[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: OverlayFeature[] = [];
   for (const item of raw) {
-    const f = ocmFeature(item);
+    const f = ocmFeature(item, operators);
     if (!f || seen.has(f.id)) continue;
     seen.add(f.id);
     out.push(f);
@@ -145,12 +233,16 @@ export const ocmChargers: OverlaySource = {
   async fetch(bbox, env: Env) {
     const key = env.OCM_API_KEY?.trim();
     if (!key) throw new Error("OCM_API_KEY is not set");
-    const resp = await fetch(`${OCM_POI_URL}?${buildOcmSearchParams(bbox)}`, {
+    const poiReq = fetch(`${OCM_POI_URL}?${buildOcmSearchParams(bbox)}`, {
       headers: { "X-API-Key": key, Accept: "application/json", "User-Agent": "p5n-overlays/1.0" },
       signal: AbortSignal.timeout(OCM_TIMEOUT_MS),
     });
+    const [resp, operators] = await Promise.all([
+      poiReq,
+      loadOcmOperators(env).catch(() => new Map<number, string>()),
+    ]);
     if (!resp.ok) throw new Error(`OCM HTTP ${resp.status}`);
     const raw = (await resp.json()) as unknown[];
-    return { features: ocmFeatures(raw), capped: Array.isArray(raw) && raw.length >= OCM_MAX_RESULTS };
+    return { features: ocmFeatures(raw, operators), capped: Array.isArray(raw) && raw.length >= OCM_MAX_RESULTS };
   },
 };

@@ -16,6 +16,6 @@ export const LAYERS: Record<string, OverlayLayer> = {
     dedupe: { radiusM: 50, nameRadiusM: 200 },
     missingFlag: EV_FLAG_NOT_IN_REGISTER,
     cacheTtlSeconds: 6 * 60 * 60,
-    version: 2,
+    version: 3,
   },
 };
