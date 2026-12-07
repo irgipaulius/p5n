@@ -19,6 +19,8 @@ const OCM_OPERATORS_CACHE_URL = "https://ocm.internal/operators?v=1";
 const OCM_OPERATORS_TTL_SECONDS = 24 * 60 * 60;
 const OCM_OPERATORS_MEM_MS = 60 * 60 * 1000;
 const OCM_TIMEOUT_MS = 8000;
+/** One quick retry: OCM answers a burst of tile requests with 429 or a 5xx now and then. */
+const OCM_RETRY_DELAY_MS = 350;
 export const OCM_MAX_RESULTS = 500;
 
 /** Type 2 socket (25), Type 2 tethered (1036), CCS2 (33), CHAdeMO (2), Schuko F/E (16, 17). */
@@ -246,15 +248,29 @@ export function ocmFeatures(raw: unknown, operators?: OperatorMap): OverlayFeatu
   return out;
 }
 
+async function fetchPois(url: string, key: string): Promise<Response> {
+  const attempt = () =>
+    fetch(url, {
+      headers: { "X-API-Key": key, Accept: "application/json", "User-Agent": "p5n-overlays/1.0" },
+      signal: AbortSignal.timeout(OCM_TIMEOUT_MS),
+    });
+  let resp: Response | null = null;
+  try {
+    resp = await attempt();
+  } catch {
+    /* network error or timeout: retry once below */
+  }
+  if (resp && (resp.ok || (resp.status !== 429 && resp.status < 500))) return resp;
+  await new Promise((resolve) => setTimeout(resolve, OCM_RETRY_DELAY_MS));
+  return attempt();
+}
+
 export const ocmChargers: OverlaySource = {
   id: EV_SOURCE_OCM,
   async fetch(bbox, env: Env) {
     const key = env.OCM_API_KEY?.trim();
     if (!key) throw new Error("OCM_API_KEY is not set");
-    const poiReq = fetch(`${OCM_POI_URL}?${buildOcmSearchParams(bbox)}`, {
-      headers: { "X-API-Key": key, Accept: "application/json", "User-Agent": "p5n-overlays/1.0" },
-      signal: AbortSignal.timeout(OCM_TIMEOUT_MS),
-    });
+    const poiReq = fetchPois(`${OCM_POI_URL}?${buildOcmSearchParams(bbox)}`, key);
     const [resp, operators] = await Promise.all([
       poiReq,
       loadOcmOperators(env).catch(() => new Map<number, string>()),

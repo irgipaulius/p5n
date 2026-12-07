@@ -41,6 +41,7 @@ const cache = new Map<string, string>();
 };
 let ocmCalls: Request[] = [];
 let ocmStatus = 200;
+let ocmFailFirst = 0;
 let refStatus = 200;
 const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Title: "Tesla" }, { ID: 88, Title: "Zunder" }] };
 (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -49,6 +50,10 @@ const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Ti
   if (req.url.includes("referencedata")) {
     if (refStatus !== 200) return new Response("no", { status: refStatus });
     return new Response(JSON.stringify(OCM_OPERATORS), { headers: { "content-type": "application/json" } });
+  }
+  if (ocmFailFirst > 0) {
+    ocmFailFirst--;
+    return new Response("slow down", { status: 429 });
   }
   if (ocmStatus !== 200) return new Response("no", { status: ocmStatus });
   return new Response(JSON.stringify(OCM_RAW), { headers: { "content-type": "application/json" } });
@@ -81,6 +86,7 @@ beforeEach(() => {
   clearOcmOperatorCache();
   ocmCalls = [];
   ocmStatus = 200;
+  ocmFailFirst = 0;
   refStatus = 200;
 });
 
@@ -162,6 +168,17 @@ describe("Open Charge Map adapter", () => {
     ocmCalls = [];
     await loadOcmOperators({ OCM_API_KEY: "k" } as any);
     assert.equal(ocmCalls.length, 0, "the isolate memory cache avoids a second reference fetch");
+  });
+  it("retries once when OCM throttles a burst, and gives up after that", async () => {
+    ocmFailFirst = 1;
+    const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
+    assert.equal(tile.sources.ocm, "ok");
+    assert.equal(ocmCalls.filter((r) => r.url.includes("/poi/")).length, 2);
+    ocmCalls = [];
+    ocmFailFirst = 5;
+    const failed = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
+    assert.equal(failed.sources.ocm, "error");
+    assert.equal(ocmCalls.filter((r) => r.url.includes("/poi/")).length, 2, "one retry, not a loop");
   });
   it("still returns chargers when reference data is down", async () => {
     refStatus = 500;
