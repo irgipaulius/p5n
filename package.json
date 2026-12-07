@@ -22,7 +22,7 @@
     "db:local": "wrangler d1 migrations apply p5n --local",
     "db:remote": "wrangler d1 migrations apply p5n --remote",
     "db:reset": "rm -rf .wrangler/state/v3/d1 && npm run db:local",
-    "test": "node --test --experimental-transform-types --import ./scripts/ts-register.mjs src/mcp.test.ts src/robots.test.ts src/overlays/overlays.test.ts sdk/src/overlays/overlays.test.ts app/src/overlay-detail.test.ts sdk/src/pins/type-expression.test.ts app/src/api-routes.test.ts app/src/attribution-layout.test.ts app/src/photo-slide.test.ts app/src/scrape-poll.test.ts app/src/place-error.test.ts app/src/card-clearance.test.ts app/src/empty-state.test.ts app/src/place-history.test.ts sdk/src/geo/initial-view.test.ts",
+    "test": "node --test --experimental-transform-types --import ./scripts/ts-register.mjs src/mcp.test.ts src/robots.test.ts src/overlays/overlays.test.ts sdk/src/overlays/overlays.test.ts app/src/overlay-detail.test.ts sdk/src/pins/type-expression.test.ts app/src/api-routes.test.ts app/src/attribution-layout.test.ts app/src/photo-slide.test.ts app/src/scrape-poll.test.ts app/src/place-error.test.ts app/src/card-clearance.test.ts app/src/empty-state.test.ts app/src/place-history.test.ts app/src/share-link.test.ts sdk/src/geo/initial-view.test.ts",
     "typecheck": "tsc --noEmit && npm run typecheck -w @p5n/sdk --if-present"
   },
   "devDependencies": {

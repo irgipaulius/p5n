@@ -2,6 +2,7 @@ import { attrIcon, typeIconSvg } from "@p5n/sdk";
 import PhotoSwipeLightbox from "photoswipe/lightbox";
 import { ICON_GMAPS, ICON_WAZE, actionLink, escapeHtml, fact, googleMapsUrl, wazeUrl } from "./detail-parts";
 import { slideDimensionsFromImg, slideItemData } from "./photo-slide";
+import { browserShareEnv, shareLink } from "./share-link";
 import "photoswipe/style.css";
 
 interface AttributeDef {
@@ -90,7 +91,7 @@ function detailActionsHtml(data: PlaceDetail): string {
   const lat = data.lat;
   const lng = data.lng;
   return `<div class="detail-actions">
-    <button type="button" class="detail-action" id="btn-share-place" title="Copy link">
+    <button type="button" class="detail-action" id="btn-share-place" title="Share link">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
       <span>Share</span>
     </button>
@@ -328,19 +329,13 @@ function initDetailActions(root: HTMLElement, data: PlaceDetail): void {
   shareBtn?.addEventListener("click", () => {
     void (async () => {
       const url = placeShareUrl(data.place_id);
-      try {
-        await navigator.clipboard.writeText(url);
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = url;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
+      const outcome = await shareLink(url, data.name || "park5night spot", browserShareEnv());
+      if (outcome === "failed") {
+        // Neither share nor copy worked: show the link so it can be copied by hand.
+        window.prompt("Copy this link", url);
+        return;
       }
-      if (toast) {
+      if (outcome === "copied" && toast) {
         toast.hidden = false;
         window.setTimeout(() => {
           toast.hidden = true;
