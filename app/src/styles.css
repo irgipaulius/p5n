@@ -961,6 +961,11 @@ html, body, #app {
   .mobile-only { display: flex !important; }
   .desktop-only { display: none !important; }
 
+  /* Keep the expanded credits clear of the scraper button at bottom-left (12px + 44px wide + gap). */
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+    max-width: calc(100vw - 76px);
+  }
+
   .top-bar {
     top: max(12px, env(safe-area-inset-top, 0px));
     left: 12px;
