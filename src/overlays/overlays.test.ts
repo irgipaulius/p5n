@@ -13,7 +13,7 @@ import {
   type OverlayFeature,
   type OverlayTileResponse,
 } from "../../shared/overlays.ts";
-import { findEvChargers } from "../mcp-tools.ts";
+import { findEvChargers, operatorMatchesExclude } from "../mcp-tools.ts";
 import { buildOverlayTile, featureTokens, handleOverlayTileRequest, mergeSources, nameTokens, type OverlaySource } from "./engine.ts";
 import { LAYERS } from "./layers.ts";
 import { buildOcmSearchParams, clearOcmOperatorCache, loadOcmOperators, ocmFeature, ocmFeatures } from "./sources/ocm-chargers.ts";
@@ -276,7 +276,21 @@ describe("find_ev_chargers (MCP)", () => {
     assert.equal(merc.last_verified, "2025-04-07");
     assert.equal(merc.source_url, "https://map.openchargemap.io/?id=205154", "no official page, so the merged OCM pin");
     assert.equal(merc.hours, "Mon–Fri 09:00–21:30 · closed Sat–Sun");
+    assert.equal(zac.operator, "Acciona");
+    assert.equal(merc.operator, "Iberdrola");
     assert.ok(out.chargers.every((c: any, i: number, a: any[]) => i === 0 || a[i - 1].distance_km <= c.distance_km));
     assert.match(out.attribution, /DGT\/MITECO/);
+  });
+  it("exclude_operators drops a network by case-insensitive substring", async () => {
+    assert.equal(operatorMatchesExclude("ACCIONA Recarga", ["acciona"]), true);
+    assert.equal(operatorMatchesExclude("Iberdrola", ["acciona"]), false);
+    assert.equal(operatorMatchesExclude(null, ["acciona"]), false);
+    const tc = { env: { OCM_API_KEY: "k", TILES: officialBucket() } as any, ctx, origin: ORIGIN, apiBase: "https://api.test" };
+    const all: any = await findEvChargers.run({ lat: ALCALA.lat, lng: ALCALA.lng, radius_km: 3 }, tc);
+    const hidden: any = await findEvChargers.run({ lat: ALCALA.lat, lng: ALCALA.lng, radius_km: 3, exclude_operators: ["ACCIONA"] }, tc);
+    assert.ok(all.chargers.some((c: any) => c.id === "ocm:213037"));
+    assert.ok(hidden.chargers.every((c: any) => c.id !== "ocm:213037" && !/acciona/i.test(c.operator ?? "")));
+    assert.equal(hidden.matched, all.matched - 1);
+    assert.ok(hidden.chargers.some((c: any) => c.title === "Mercadona Alcalá de Guadaíra"));
   });
 });

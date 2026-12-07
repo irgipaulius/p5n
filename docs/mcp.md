@@ -176,6 +176,7 @@ In Spain, the official public register (DGT/MITECO, refreshed daily) is the prim
 | `radius_km` | number | Default 5, max 20. |
 | `bbox` | object | Instead of `lat`/`lng`; keep it under about 40 km across. |
 | `min_kw` | number | For example 11 or 22. Street-light sockets are about 4 kW. |
+| `exclude_operators` | string[] | Case-insensitive substring, e.g. `acciona` hides Acciona and ACCIONA Recarga. |
 | `limit` | integer | Default 15, max 50. |
 
 Result: `{ matched, returned, note?, chargers: [...], attribution }`, sorted by distance. Each charger has:
@@ -183,7 +184,7 @@ Result: `{ matched, returned, note?, chargers: [...], attribution }`, sorted by 
 | Field | Notes |
 |---|---|
 | `id` | `<source>:<id>`, e.g. `ocm:213037`. |
-| `title`, `operator`, `address` | `operator` is often null for Open Charge Map entries. |
+| `title`, `operator`, `address` | `operator` when the source names it (Open Charge Map compact replies are filled from its reference data). |
 | `kw`, `connectors` | Highest Type 2 power and number of Type 2 connectors. |
 | `access`, `hours`, `pay` | `hours` and `pay` when the source has them (the register usually does). |
 | `distance_km`, `lat`, `lng` | |

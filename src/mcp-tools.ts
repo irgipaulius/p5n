@@ -505,6 +505,15 @@ export function shapeCharger(f: OverlayFeature, distanceKm: number) {
   };
 }
 
+
+/** Case-insensitive substring match for exclude_operators (e.g. "acciona" hides "ACCIONA Recarga"). */
+export function operatorMatchesExclude(operator: unknown, needles: readonly string[]): boolean {
+  if (!needles.length) return false;
+  const op = typeof operator === "string" ? operator.trim().toLowerCase() : "";
+  if (!op) return false;
+  return needles.some((n) => n && op.includes(n));
+}
+
 export const findEvChargers: ToolDef = {
   name: "find_ev_chargers",
   title: "Find public Type 2 EV chargers",
@@ -512,15 +521,17 @@ export const findEvChargers: ToolDef = {
     "Public EV charging points with a Type 2 connector (AC, the common European plug); private and unknown-access chargers are excluded. " +
     "In Spain the official register (DGT/MITECO, refreshed daily) is primary and Open Charge Map fills gaps; elsewhere Open Charge Map. " +
     `Give lat+lng with radius_km (default ${LIMITS.evRadiusKmDefault}, max ${LIMITS.evRadiusKmMax}) or a small bbox; pass a spot's lat/lng to find chargers near it. ` +
-    "Each result has title, operator, kw (max Type 2 power), connectors, access, hours/pay when known, distance_km, source, " +
+    "Each result has title, operator (when the source names it), kw (max Type 2 power), connectors, access, hours/pay when known, distance_km, source, " +
     "in_official_register (true, false = Spain's register does not list it, null = no register for that country), last_verified (YYYY-MM-DD), " +
-    "maps_url (Google Maps at the exact point) and source_url (the exact pin at the source, null when the register has no public page). Sorted by distance.",
+    "maps_url (Google Maps at the exact point) and source_url (the exact pin at the source, null when the register has no public page). Sorted by distance. " +
+    "Pass exclude_operators (case-insensitive substrings, e.g. acciona) to skip networks that do not work for the user.",
   inputSchema: {
     type: "object",
     properties: {
       ...AREA_PROPS,
       radius_km: { type: "number", minimum: 0.1, maximum: LIMITS.evRadiusKmMax, description: `Default ${LIMITS.evRadiusKmDefault}.` },
       min_kw: { type: "number", minimum: 0, maximum: 400, description: "Only chargers with at least this power, e.g. 11 or 22. Street-light sockets are ~4 kW." },
+      exclude_operators: { type: "array", items: { type: "string" }, description: "Hide chargers whose operator matches any of these (case-insensitive substring), e.g. acciona." },
       limit: { type: "integer", minimum: 1, maximum: LIMITS.evLimitMax, description: `Default ${LIMITS.evLimitDefault}.` },
     },
     additionalProperties: false,
@@ -534,6 +545,7 @@ export const findEvChargers: ToolDef = {
     }
     const minKw = num(args, "min_kw", { min: 0, max: 400, def: 0 })!;
     const limit = num(args, "limit", { min: 1, max: LIMITS.evLimitMax, def: LIMITS.evLimitDefault, int: true })!;
+    const excludeOperators = strList(args, "exclude_operators");
     const { tiles, truncated } = evTilesFor(area.bbox);
     const results = await Promise.all(tiles.map((t) => overlayTile(EV_LAYER, t, tc.env, tc.ctx, tc.origin)));
     if (results.every((r) => Object.values(r.payload.sources).every((s) => s === "error"))) {
@@ -552,6 +564,7 @@ export const findEvChargers: ToolDef = {
         if (!inBbox(f.lat, f.lng, area.bbox)) continue;
         const kw = num0(f.props.kw);
         if (minKw && (kw == null || kw < minKw)) continue;
+        if (operatorMatchesExclude(f.props.operator, excludeOperators)) continue;
         const distance = haversineKm(area.lat, area.lng, f.lat, f.lng);
         if (area.kind === "circle" && distance > area.radiusKm) continue;
         rows.push({ f, distance });
