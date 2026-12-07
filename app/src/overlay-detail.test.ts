@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { OverlayFeature } from "../../shared/overlays.ts";
 import { evChargerPresenter } from "./ev-charger-detail.ts";
-import { renderOverlayDetail, shortDate } from "./overlay-detail.ts";
+import { readFileSync } from "node:fs";
+import { COMPACT_CARD_QUERY, factsHtml, renderOverlayDetail, shortDate } from "./overlay-detail.ts";
 
 const zacatin: OverlayFeature = {
   id: "ocm:213037",
@@ -65,5 +66,36 @@ describe("EV charger detail card", () => {
   it("formats dates without locale surprises", () => {
     assert.equal(shortDate("2025-04-07"), "7 Apr 2025");
     assert.equal(shortDate(null), "");
+  });
+});
+
+describe("charger card on a phone: secondary facts fold away", () => {
+  const split = (html: string) => {
+    const m = html.match(/<details class="fact-more" open>([\s\S]*?)<\/details>/);
+    return { more: m?.[1] ?? "", main: html.replace(m?.[0] ?? "", "") };
+  };
+
+  it("keeps connectors, hours, pay, access and address visible and folds power, source and last verified", () => {
+    const { more, main } = split(renderOverlayDetail(mercadona, evChargerPresenter));
+    for (const label of ["Connectors", "Hours", "Pay with", "Address"]) assert.match(main, new RegExp(`>${label}<`), label);
+    for (const label of ["Power", "Source"]) {
+      assert.match(more, new RegExp(`>${label}<`), label);
+      assert.doesNotMatch(main, new RegExp(`fact-label">${label}<`), `${label} should not stay in the main grid`);
+    }
+    assert.match(more, /summary>More details</);
+  });
+
+  it("is open by default, so large screens show everything with no click", () => {
+    assert.match(renderOverlayDetail(zacatin, evChargerPresenter), /<details class="fact-more" open>/);
+  });
+
+  it("adds no fold when there is nothing secondary to hide", () => {
+    assert.doesNotMatch(factsHtml([["⚡", "Power", "22 kW"]], []), /details/);
+    assert.doesNotMatch(factsHtml([["⚡", "Power", ""]], ["Power"]), /details/, "an empty fact is dropped, not folded");
+  });
+
+  it("uses the same phone definition in the stylesheet as in the code", () => {
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    assert.ok(css.includes(`@media ${COMPACT_CARD_QUERY} {\n  .fact-more > summary {`), "styles.css fold-out rule must use COMPACT_CARD_QUERY");
   });
 });

@@ -43,6 +43,8 @@ export const evChargerPresenter: OverlayPresenter = {
     return [];
   },
 
+  secondaryFacts: ["Power", "Source", "Last verified"],
+
   facts(f) {
     const p = f.props;
     const lastChecked = f.source === EV_SOURCE_OCM ? shortDate(str(p.verified) || f.updated) : "";

@@ -6,6 +6,9 @@
 import type { OverlayFeature } from "../../shared/overlays";
 import { ICON_EXTERNAL, ICON_GMAPS, ICON_WAZE, actionLink, escapeHtml, fact, googleMapsUrl, wazeUrl } from "./detail-parts";
 
+/** Phones, portrait or sideways. Keep in step with the matching rules in styles.css. */
+export const COMPACT_CARD_QUERY = "(max-width: 640px), (orientation: landscape) and (max-height: 500px)";
+
 export type OverlayNote = { tone: "warn" | "ok"; text: string };
 export type OverlayLink = { id: string; label: string; href: string };
 
@@ -14,9 +17,27 @@ export interface OverlayPresenter {
   meta(f: OverlayFeature): string;
   notes(f: OverlayFeature): OverlayNote[];
   facts(f: OverlayFeature): Array<[icon: string, label: string, value: string]>;
+  /** Labels of facts that matter less; phones fold them under "More details". */
+  secondaryFacts?: readonly string[];
   /** Links to the exact record/pin at its sources. */
   links(f: OverlayFeature): OverlayLink[];
   attribution(f: OverlayFeature): string;
+}
+
+/**
+ * Main facts in a grid; the secondary ones in a <details> that is open by default.
+ * Phones close it (see App) so the card stays short; elsewhere it looks like one grid.
+ */
+export function factsHtml(
+  facts: Array<[icon: string, label: string, value: string]>,
+  secondary: readonly string[],
+): string {
+  const grid = (list: typeof facts) => `<div class="fact-grid">${list.map(([i, l, v]) => fact(i, l, v)).join("")}</div>`;
+  const shown = facts.filter(([, , v]) => v);
+  const main = shown.filter(([, l]) => !secondary.includes(l));
+  const more = shown.filter(([, l]) => secondary.includes(l));
+  if (!more.length) return grid(main);
+  return `${main.length ? grid(main) : ""}<details class="fact-more" open><summary>More details</summary>${grid(more)}</details>`;
 }
 
 export function renderOverlayDetail(f: OverlayFeature, p: OverlayPresenter): string {
@@ -43,7 +64,7 @@ export function renderOverlayDetail(f: OverlayFeature, p: OverlayPresenter): str
   </div>
   <div class="detail-body">
     ${notes}
-    <div class="fact-grid">${p.facts(f).map(([icon, label, value]) => fact(icon, label, value)).join("")}</div>
+    ${factsHtml(p.facts(f), p.secondaryFacts ?? [])}
     <p class="overlay-attribution muted">${escapeHtml(p.attribution(f))}</p>
   </div>`;
 }

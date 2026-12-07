@@ -30,6 +30,7 @@ import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { placeLoadError } from "./place-error";
+import { COMPACT_CARD_QUERY } from "./overlay-detail";
 import { SEARCH_PLACEHOLDER } from "./search-hint";
 import { closePlaceEntry, openPlaceEntry } from "./place-history";
 import { emptyState } from "./empty-state";
@@ -488,6 +489,9 @@ export function mountApp(root: HTMLElement): void {
     detailEl.classList.add("open");
     detailEl.innerHTML = renderOverlayDetail(f, evChargerPresenter);
     detailEl.scrollTop = 0;
+    if (window.matchMedia(COMPACT_CARD_QUERY).matches) {
+      detailEl.querySelectorAll<HTMLDetailsElement>("details.fact-more").forEach((d) => (d.open = false));
+    }
     detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
     revealAboveCard(f.lng, f.lat, false);
   }

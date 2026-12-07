@@ -1208,3 +1208,38 @@ html, body, #app {
     height: 36vh;
   }
 }
+
+/* "More details" on overlay cards: just a grid on large screens, a fold-out on phones. */
+.fact-more > summary {
+  display: none;
+}
+
+.fact-more .fact-grid {
+  margin-top: 0;
+}
+
+@media (max-width: 640px), (orientation: landscape) and (max-height: 500px) {
+  .fact-more > summary {
+    display: block;
+    margin: 0 0 12px;
+    padding: 8px 2px;
+    min-height: 44px;
+    box-sizing: border-box;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .fact-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .fact-more > summary::after {
+    content: " ▾";
+  }
+
+  .fact-more[open] > summary::after {
+    content: " ▴";
+  }
+}
