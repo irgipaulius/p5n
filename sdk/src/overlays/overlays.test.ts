@@ -95,6 +95,9 @@ describe("hide-network helpers", () => {
     const chips = operatorChips([f("a", "ACCIONA Recarga"), f("b", "Acciona"), f("c", "Iberdrola")], ["zunder"]);
     assert.deepEqual(chips.map((c) => c.key), ["acciona", "iberdrola", "zunder"]);
     assert.equal(chips.find((c) => c.key === "acciona")?.label, "Acciona");
+    const hidden = operatorChips([f("a", "ACCIONA - Cargacoches")], ["acciona"]);
+    assert.equal(hidden.find((c) => c.key === "acciona")?.label, "ACCIONA - Cargacoches");
+    assert.equal(operatorChips([], ["acciona"])[0].label, "Acciona");
   });
 
   it("persists hidden networks in localStorage across reloads", () => {

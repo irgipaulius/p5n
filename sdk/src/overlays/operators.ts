@@ -52,7 +52,13 @@ export function operatorChips(features: OverlayFeature[], hidden: readonly strin
   }
   const chips: OperatorChip[] = [];
   for (const [key, counts] of byKey) {
-    const label = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length || a[0].localeCompare(b[0]))[0][0];
+    const names = [...counts.entries()].sort((a, b) => {
+      const aKey = a[0] === key ? 1 : 0;
+      const bKey = b[0] === key ? 1 : 0;
+      return aKey - bKey || b[1] - a[1] || a[0].length - b[0].length || a[0].localeCompare(b[0]);
+    });
+    const raw = names[0][0];
+    const label = raw.toLowerCase() === key ? key.charAt(0).toUpperCase() + key.slice(1) : raw;
     chips.push({ key, label });
   }
   return chips.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
