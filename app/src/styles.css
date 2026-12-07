@@ -963,6 +963,7 @@ html, body, #app {
 
   /* Keep the expanded credits clear of the scraper button at bottom-left (12px + 44px wide + gap). */
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+    box-sizing: border-box;
     max-width: calc(100vw - 76px);
   }
 
