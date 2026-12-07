@@ -262,9 +262,7 @@ export function mountApp(root: HTMLElement): void {
           ? `${n} pins nearby`
           : view.source === "place"
             ? "shared place"
-            : view.source === "gps"
-              ? "ready"
-              : "ready — pan to explore";
+            : "ready — pan to explore";
     await refreshStats();
     await refreshScrapeHere();
     window.setInterval(() => {

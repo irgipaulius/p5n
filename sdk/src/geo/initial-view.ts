@@ -4,7 +4,7 @@ export interface InitialView {
   lat: number;
   lng: number;
   zoom: number;
-  source: "gps" | "ip" | "default" | "place";
+  source: "ip" | "default" | "place";
 }
 
 export interface InitialViewOptions {
@@ -46,7 +46,10 @@ function requestGps(): Promise<{ lat: number; lng: number } | null> {
   });
 }
 
-/** Rough IP center first, then browser location prompt; returns final view used. */
+/**
+ * Rough IP center first. The browser location prompt then runs in the background: the map flies
+ * to the fix when it arrives (unless the person has already moved it), but nothing waits for it.
+ */
 export async function resolveInitialView(
   map: maplibregl.Map,
   apiBase: string,
@@ -69,11 +72,14 @@ export async function resolveInitialView(
 
   if (opts.skipGeolocation) return ipView;
 
-  const gps = await requestGps();
-  if (gps) {
-    const view: InitialView = { lat: gps.lat, lng: gps.lng, zoom: 11, source: "gps" };
-    map.flyTo({ center: [gps.lng, gps.lat], zoom: view.zoom, duration: 600 });
-    return view;
-  }
+  let moved = false;
+  const onMoveStart = (e: { originalEvent?: unknown }) => {
+    if (e.originalEvent) moved = true;
+  };
+  map.on("movestart", onMoveStart);
+  void requestGps().then((gps) => {
+    map.off("movestart", onMoveStart);
+    if (gps && !moved) map.flyTo({ center: [gps.lng, gps.lat], zoom: 11, duration: 600 });
+  });
   return ipView;
 }
