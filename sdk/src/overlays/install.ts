@@ -14,6 +14,7 @@ import {
   type OverlayTileResponse,
   type TileCoord,
 } from "../../../shared/overlays";
+import { operatorIsHidden } from "./operators";
 import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./state";
 import { overlaySourceId, type OverlayStyle } from "./style";
 
@@ -28,12 +29,16 @@ export type OverlayController = {
   enabled: () => boolean;
   /** Highlight a feature by id (null clears). */
   select: (id: string | null) => void;
+  /** Hide chargers whose operator matches these network keys or names. Re-paints immediately. */
+  setHiddenOperators: (names: string[]) => void;
   destroy: () => void;
 };
 
 export type OverlayOptions = {
   onHint?: (hint: OverlayHint) => void;
   onSelect?: (feature: OverlayFeature) => void;
+  /** Every feature in the loaded tiles, including ones hidden by the network filter. */
+  onFeatures?: (features: OverlayFeature[]) => void;
 };
 
 /** Viewport tiles, nearest to the centre first when there are too many. */
@@ -65,6 +70,8 @@ export function installOverlayLayer(
   let hooked = false;
   let destroyed = false;
   let selected: string | null = null;
+  let hiddenOperators: string[] = [];
+  let lastTiles: OverlayTileResponse[] = [];
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let abort: AbortController | null = null;
 
@@ -83,10 +90,17 @@ export function installOverlayLayer(
   };
 
   const paint = (tiles: OverlayTileResponse[]): void => {
+    lastTiles = tiles;
     const { features, capped } = mergeOverlayTiles(tiles);
+    const shown = hiddenOperators.length ? features.filter((f) => !operatorIsHidden(f.props.operator, hiddenOperators)) : features;
     byId.clear();
-    for (const f of features) byId.set(f.id, f);
-    source()?.setData(overlayGeoJson(features, (f) => style.properties(f)));
+    for (const f of shown) byId.set(f.id, f);
+    source()?.setData(overlayGeoJson(shown, (f) => style.properties(f)));
+    if (selected && !byId.has(selected)) {
+      selected = null;
+      if (map.getSource(sourceId)) style.setSelected(map, sourceId, null);
+    }
+    opts.onFeatures?.(features);
     hint(capped ? "zoom-in-for-more" : null);
   };
 
@@ -198,6 +212,10 @@ export function installOverlayLayer(
     select(id: string | null) {
       selected = id;
       if (map.getSource(sourceId)) style.setSelected(map, sourceId, id);
+    },
+    setHiddenOperators(names: string[]) {
+      hiddenOperators = names;
+      if (enabled) paint(lastTiles);
     },
     destroy() {
       destroyed = true;

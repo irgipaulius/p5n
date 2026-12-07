@@ -5,6 +5,10 @@ import {
   attrIcon,
   evChargerStyle,
   installOverlayLayer,
+  loadHiddenOperators,
+  operatorChips,
+  operatorIsHidden,
+  saveHiddenOperators,
   typeIconSvg,
   typeToInt,
   type OverlayFeature,
@@ -84,6 +88,11 @@ export function mountApp(root: HTMLElement): void {
             <span>EV chargers</span>
           </label>
           <p class="ev-layer-note">Public Type 2 only, from zoom 11. Amber bolts are missing from Spain's official register.</p>
+          <div id="ev-hide-networks" hidden>
+            <h4>Hide networks</h4>
+            <p class="ev-layer-note" id="ev-hide-empty">Networks appear once chargers load.</p>
+            <div class="chip-grid" id="ev-operator-filters"></div>
+          </div>
         </section>
         <section class="drawer-section">
           <h3>Quality</h3>
@@ -143,6 +152,9 @@ export function mountApp(root: HTMLElement): void {
   const evToggle = root.querySelector("#ev-chargers") as HTMLInputElement;
   const chipEv = root.querySelector("#chip-ev") as HTMLElement;
   const evHintEl = root.querySelector("#ev-hint") as HTMLElement;
+  const evHideBox = root.querySelector("#ev-hide-networks") as HTMLElement;
+  const evHideEmpty = root.querySelector("#ev-hide-empty") as HTMLElement;
+  const evOperatorFiltersEl = root.querySelector("#ev-operator-filters") as HTMLElement;
   const adminWrap = root.querySelector("#admin-wrap") as HTMLElement;
   const btnAdminToggle = root.querySelector("#btn-admin-toggle") as HTMLButtonElement;
   const btnInstall = root.querySelector("#btn-install") as HTMLButtonElement;
@@ -154,8 +166,13 @@ export function mountApp(root: HTMLElement): void {
   let searchGeneration = 0;
 
   const p5n = new P5nMap(mapEl, { apiBase: API_BASE, dark: true });
+  let hiddenOperators = loadHiddenOperators();
+  let openOverlay: OverlayFeature | null = null;
+  let evFeatures: OverlayFeature[] = [];
+
   const evChargers = installOverlayLayer(p5n.map, API_BASE, OVERLAY_LAYERS["ev-chargers"], evChargerStyle, {
     onSelect: (f) => openOverlayFeature(f),
+    onFeatures: (features) => renderOperatorChips(features),
     onHint(hint: OverlayHint) {
       if (!hint) {
         evHintEl.hidden = true;
@@ -242,6 +259,7 @@ export function mountApp(root: HTMLElement): void {
     }
 
     if (opts.pin) p5n.selectPin(opts.pin);
+    openOverlay = null;
     evChargers.select(null);
     detailEl.classList.add("open");
     detailEl.innerHTML = renderPlaceDetailSkeleton();
@@ -270,7 +288,43 @@ export function mountApp(root: HTMLElement): void {
     }
   }
 
+  function renderOperatorChips(features: OverlayFeature[]): void {
+    evFeatures = features;
+    const chips = operatorChips(features, hiddenOperators);
+    evHideEmpty.hidden = chips.length > 0;
+    evOperatorFiltersEl.innerHTML = "";
+    for (const chip of chips) {
+      const label = document.createElement("label");
+      label.className = "chip";
+      const on = hiddenOperators.includes(chip.key);
+      if (on) label.classList.add("active");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = on;
+      input.setAttribute("aria-label", `Hide ${chip.label}`);
+      input.addEventListener("change", () => {
+        const next = new Set(hiddenOperators);
+        if (input.checked) next.add(chip.key);
+        else next.delete(chip.key);
+        applyHiddenOperators([...next]);
+      });
+      const span = document.createElement("span");
+      span.textContent = chip.label;
+      label.append(input, span);
+      evOperatorFiltersEl.appendChild(label);
+    }
+  }
+
+  function applyHiddenOperators(names: string[]): void {
+    hiddenOperators = names;
+    saveHiddenOperators(names);
+    evChargers.setHiddenOperators(names);
+    renderOperatorChips(evFeatures);
+    if (openOverlay && operatorIsHidden(openOverlay.props.operator, names)) closeDetail();
+  }
+
   function openOverlayFeature(f: OverlayFeature): void {
+    openOverlay = f;
     p5n.selectPin(null);
     if (parsePlaceIdFromPath()) history.pushState(null, "", "/");
     detailEl.style.transform = "";
@@ -285,6 +339,7 @@ export function mountApp(root: HTMLElement): void {
   });
 
   function closeDetail(): void {
+    openOverlay = null;
     detailEl.classList.remove("open");
     detailEl.style.transform = "";
     p5n.selectPin(null);
@@ -515,6 +570,8 @@ export function mountApp(root: HTMLElement): void {
   evToggle.addEventListener("change", () => {
     const on = evToggle.checked;
     chipEv.classList.toggle("active", on);
+    evHideBox.hidden = !on;
+    evChargers.setHiddenOperators(hiddenOperators);
     evChargers.setEnabled(on);
     if (!on) {
       if (detailEl.querySelector(".overlay-attribution")) closeDetail();
@@ -548,6 +605,11 @@ export function mountApp(root: HTMLElement): void {
     evToggle.checked = false;
     chipEv.classList.remove("active");
     evChargers.setEnabled(false);
+    evHideBox.hidden = true;
+    hiddenOperators = [];
+    saveHiddenOperators([]);
+    evChargers.setHiddenOperators([]);
+    renderOperatorChips([]);
     evHintEl.hidden = true;
     evHintEl.textContent = "";
     p5n.clearFilteredPins();

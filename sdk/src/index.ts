@@ -617,6 +617,16 @@ export class P5nMap {
 }
 
 export { installOverlayLayer, type OverlayController, type OverlayHint, type OverlayOptions } from "./overlays/install";
+export {
+  HIDDEN_EV_OPERATORS_KEY,
+  loadHiddenOperators,
+  operatorChips,
+  operatorIsHidden,
+  operatorNetworkKey,
+  saveHiddenOperators,
+  visibleOverlayFeatures,
+  type OperatorChip,
+} from "./overlays/operators";
 export type { OverlayStyle } from "./overlays/style";
 export { evChargerStyle } from "./layers/ev-chargers";
 export { OVERLAY_LAYERS, type OverlayFeature } from "../../shared/overlays";

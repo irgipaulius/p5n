@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { OVERLAY_LAYERS, overlayTilePath, parseOverlayTilePath, tileZoomForView, type OverlayFeature, type OverlayTileResponse } from "../../../shared/overlays.ts";
 import { OverlayTileSessionCache, mergeOverlayTiles, overlayGeoJson } from "./state.ts";
+import {
+  HIDDEN_EV_OPERATORS_KEY,
+  loadHiddenOperators,
+  operatorChips,
+  operatorIsHidden,
+  operatorNetworkKey,
+  saveHiddenOperators,
+  visibleOverlayFeatures,
+} from "./operators.ts";
 
 const EV = OVERLAY_LAYERS["ev-chargers"];
 
@@ -62,5 +71,38 @@ describe("EV charger style", () => {
       "overlay-ev-chargers-cluster-count",
       "overlay-ev-chargers-icons",
     ]);
+  });
+});
+
+describe("hide-network helpers", () => {
+  const f = (id: string, operator: string | null): OverlayFeature =>
+    feature(id, { props: { operator, kw: 22 } });
+
+  it("treats Acciona variants as one network and leaves others visible", () => {
+    assert.equal(operatorNetworkKey("ACCIONA Recarga"), "acciona");
+    assert.equal(operatorIsHidden("ACCIONA Recarga", ["acciona"]), true);
+    assert.equal(operatorIsHidden("Acciona", ["ACCIONA Recarga"]), true);
+    assert.equal(operatorIsHidden("Iberdrola", ["acciona"]), false);
+    assert.equal(operatorIsHidden(null, ["acciona"]), false);
+    const shown = visibleOverlayFeatures(
+      [f("ocm:302525", "Acciona"), f("es:1", "ACCIONA Recarga"), f("es:2", "Iberdrola")],
+      ["acciona"],
+    );
+    assert.deepEqual(shown.map((x) => x.id), ["es:2"]);
+  });
+
+  it("builds one chip per network and keeps a hidden network that is no longer in view", () => {
+    const chips = operatorChips([f("a", "ACCIONA Recarga"), f("b", "Acciona"), f("c", "Iberdrola")], ["zunder"]);
+    assert.deepEqual(chips.map((c) => c.key), ["acciona", "iberdrola", "zunder"]);
+    assert.equal(chips.find((c) => c.key === "acciona")?.label, "Acciona");
+  });
+
+  it("persists hidden networks in localStorage across reloads", () => {
+    const mem = new Map<string, string>();
+    const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    saveHiddenOperators(["ACCIONA Recarga", "Iberdrola"], storage);
+    assert.equal(mem.get(HIDDEN_EV_OPERATORS_KEY), JSON.stringify(["acciona", "iberdrola"]));
+    assert.deepEqual(loadHiddenOperators(storage), ["acciona", "iberdrola"]);
+    assert.deepEqual(loadHiddenOperators({ getItem: () => "not-json" }), []);
   });
 });

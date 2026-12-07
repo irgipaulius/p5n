@@ -1,0 +1,95 @@
+import type { OverlayFeature } from "../../../shared/overlays";
+
+export const HIDDEN_EV_OPERATORS_KEY = "p5n:ev-chargers:hide-networks";
+
+export type OperatorChip = { key: string; label: string };
+
+export function operatorText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+/** First word of an operator name, lowercased — "ACCIONA Recarga" and "Acciona" share "acciona". */
+export function operatorNetworkKey(name: string): string {
+  const word = name.trim().split(/[\s/,]+/)[0] ?? "";
+  return word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** True when this charger's operator matches a hidden network (substring or the same first word). */
+export function operatorIsHidden(operator: unknown, hidden: readonly string[]): boolean {
+  const op = operatorText(operator);
+  if (!op || !hidden.length) return false;
+  const opLc = op.toLowerCase();
+  const opKey = operatorNetworkKey(op);
+  return hidden.some((h) => {
+    const needle = h.trim().toLowerCase();
+    if (!needle) return false;
+    if (opLc.includes(needle) || needle.includes(opLc)) return true;
+    const key = operatorNetworkKey(h);
+    return opKey !== "" && key !== "" && opKey === key;
+  });
+}
+
+/** One chip per network, keeping hidden ones even if they are not in the current tiles. */
+export function operatorChips(features: OverlayFeature[], hidden: readonly string[] = []): OperatorChip[] {
+  const byKey = new Map<string, Map<string, number>>();
+  const add = (name: string) => {
+    const key = operatorNetworkKey(name);
+    if (!key) return;
+    let counts = byKey.get(key);
+    if (!counts) {
+      counts = new Map();
+      byKey.set(key, counts);
+    }
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  };
+  for (const f of features) {
+    const name = operatorText(f.props.operator);
+    if (name) add(name);
+  }
+  for (const h of hidden) {
+    const name = h.trim();
+    if (name) add(name);
+  }
+  const chips: OperatorChip[] = [];
+  for (const [key, counts] of byKey) {
+    const label = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length || a[0].localeCompare(b[0]))[0][0];
+    chips.push({ key, label });
+  }
+  return chips.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+}
+
+type SimpleStorage = Pick<Storage, "getItem" | "setItem">;
+
+function defaultStorage(): SimpleStorage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function loadHiddenOperators(storage: Pick<Storage, "getItem"> | null = defaultStorage()): string[] {
+  try {
+    const raw = storage?.getItem(HIDDEN_EV_OPERATORS_KEY);
+    if (!raw) return [];
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value) || !value.every((x) => typeof x === "string")) return [];
+    return [...new Set(value.map((s) => operatorNetworkKey(s) || s.trim().toLowerCase()).filter(Boolean))];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHiddenOperators(hidden: readonly string[], storage: Pick<Storage, "setItem"> | null = defaultStorage()): void {
+  try {
+    const keys = [...new Set(hidden.map((s) => operatorNetworkKey(s) || s.trim().toLowerCase()).filter(Boolean))];
+    storage?.setItem(HIDDEN_EV_OPERATORS_KEY, JSON.stringify(keys));
+  } catch {
+    /* private mode or missing storage */
+  }
+}
+
+export function visibleOverlayFeatures(features: OverlayFeature[], hidden: readonly string[]): OverlayFeature[] {
+  if (!hidden.length) return features;
+  return features.filter((f) => !operatorIsHidden(f.props.operator, hidden));
+}

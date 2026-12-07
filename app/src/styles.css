@@ -1093,6 +1093,19 @@ html, body, #app {
   color: var(--muted);
 }
 
+.drawer-section h4 {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+#ev-hide-networks .ev-layer-note {
+  margin: 0 0 8px;
+}
+
 .chip#chip-ev.active {
   border-color: rgba(20, 184, 166, 0.55);
   background: rgba(20, 184, 166, 0.14);
