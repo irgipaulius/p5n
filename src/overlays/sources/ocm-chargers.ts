@@ -1,5 +1,13 @@
 /** Open Charge Map adapter: public Type 2 chargers for any bbox, live from the OCM API (CC BY 4.0). */
-import { ocmPinUrl, EV_SOURCE_OCM } from "../../../shared/ev-chargers";
+import {
+  defaultType2Kw,
+  ocmPinUrl,
+  type2Count,
+  EV_SOURCE_OCM,
+  OCM_PLUG_BY_ID,
+  type EvPlug,
+  type EvPlugId,
+} from "../../../shared/ev-chargers";
 import type { Bbox, OverlayFeature } from "../../../shared/overlays";
 import type { Env } from "../../types";
 import type { OverlaySource } from "../engine";
@@ -13,7 +21,9 @@ const OCM_OPERATORS_MEM_MS = 60 * 60 * 1000;
 const OCM_TIMEOUT_MS = 8000;
 export const OCM_MAX_RESULTS = 500;
 
-/** IEC 62196-2 Type 2 socket (25) and tethered (1036). No CCS. */
+/** Type 2 socket (25), Type 2 tethered (1036), CCS2 (33), CHAdeMO (2), Schuko F/E (16, 17). */
+export const OCM_PLUG_IDS = new Set(Object.keys(OCM_PLUG_BY_ID).map(Number));
+/** @deprecated use OCM_PLUG_IDS; kept as the Type 2 subset for tests that name it. */
 export const OCM_TYPE2_IDS = new Set([25, 1036]);
 /** Public, membership, pay-at-location, notice required. Not private or unknown. */
 export const OCM_USAGE_LABELS: Record<number, string> = {
@@ -39,7 +49,7 @@ export function buildOcmSearchParams(bbox: Bbox): URLSearchParams {
   return new URLSearchParams({
     output: "json",
     boundingbox: ocmBoundingBoxParam(bbox),
-    connectiontypeid: [...OCM_TYPE2_IDS].join(","),
+    connectiontypeid: [...OCM_PLUG_IDS].join(","),
     usagetypeid: Object.keys(OCM_USAGE_LABELS).join(","),
     compact: "true",
     verbose: "false",
@@ -161,11 +171,11 @@ type OcmPoi = {
     Longitude?: unknown;
     CountryID?: unknown;
   } | null;
-  Connections?: Array<{ ConnectionTypeID?: unknown; PowerKW?: unknown; Quantity?: unknown }> | null;
+  Connections?: Array<{ ConnectionTypeID?: unknown; PowerKW?: unknown; Quantity?: unknown; StatusTypeID?: unknown }> | null;
   NumberOfPoints?: unknown;
 };
 
-/** Normalize one OCM POI, or null when it is not a usable public Type 2 charger. */
+/** Normalize one OCM POI, or null when it is not a usable public charger of a known plug type. */
 export function ocmFeature(raw: unknown, operators?: OperatorMap): OverlayFeature | null {
   if (!raw || typeof raw !== "object") return null;
   const poi = raw as OcmPoi;
@@ -180,17 +190,24 @@ export function ocmFeature(raw: unknown, operators?: OperatorMap): OverlayFeatur
   if (status != null && status >= OCM_DEAD_STATUS_MIN) return null;
 
   const connections = Array.isArray(poi.Connections) ? poi.Connections : [];
-  const type2 = connections.filter((c) => OCM_TYPE2_IDS.has(num(c.ConnectionTypeID) ?? -1));
-  const counted = type2.length > 0 ? type2 : connections;
-  let connectors = 0;
-  let kw: number | null = null;
-  for (const c of counted) {
-    const q = num(c.Quantity);
-    connectors += q != null && q > 0 ? q : 1;
-    const p = num(c.PowerKW);
-    if (p != null && (kw == null || p > kw)) kw = p;
+  const byId = new Map<EvPlugId, EvPlug>();
+  for (const c of connections) {
+    const plugId = OCM_PLUG_BY_ID[num(c.ConnectionTypeID) ?? -1];
+    if (!plugId) continue;
+    const n = num(c.Quantity);
+    const qty = n != null && n > 0 ? n : 1;
+    const kw = num(c.PowerKW);
+    const prev = byId.get(plugId);
+    if (!prev) byId.set(plugId, { id: plugId, n: qty, kw });
+    else {
+      prev.n += qty;
+      if (kw != null && (prev.kw == null || kw > prev.kw)) prev.kw = kw;
+    }
   }
-  if (connectors <= 0) connectors = Math.max(1, num(poi.NumberOfPoints) ?? 1);
+  const plugs = [...byId.values()];
+  if (!plugs.length) return null;
+  const connectors = type2Count(plugs);
+  const kw = defaultType2Kw(plugs);
   const address = [str(a?.AddressLine1), str(a?.Town)].filter(Boolean).join(", ") || null;
   const countryId = num(a?.CountryID);
 
@@ -206,6 +223,7 @@ export function ocmFeature(raw: unknown, operators?: OperatorMap): OverlayFeatur
     props: {
       kw,
       connectors,
+      plugs,
       operator: str(poi.OperatorInfo?.Title) ?? (num(poi.OperatorID) != null ? (operators?.get(num(poi.OperatorID)!) ?? null) : null),
       access: OCM_USAGE_LABELS[usage],
       address,

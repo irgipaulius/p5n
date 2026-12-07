@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, it } from "node:test";
-import { EV_LAYER_ID, ocmPinUrl } from "../../shared/ev-chargers.ts";
+import { EV_DEFAULT_PLUGS, EV_LAYER_ID, featureHasPlugs, ocmPinUrl, parsePlugs, plugsLabel } from "../../shared/ev-chargers.ts";
 import {
   latToTileY,
   lngToTileX,
@@ -84,6 +84,17 @@ beforeEach(() => {
   refStatus = 200;
 });
 
+describe("normalized plugs", () => {
+  it("parses compact plugs and the older string list, and matches a default Type 2 filter", () => {
+    const plugs = parsePlugs([{ id: "ccs2", n: 2, kw: 150 }, { id: "type2-tethered", n: 1, kw: 43 }]);
+    assert.deepEqual(plugs.map((p) => p.id), ["type2-tethered", "ccs2"]);
+    assert.equal(plugsLabel(plugs), "1 × Type 2 cable 43 kW · 2 × CCS2 150 kW");
+    assert.equal(featureHasPlugs(plugs, EV_DEFAULT_PLUGS), true);
+    assert.equal(featureHasPlugs([{ id: "ccs2", n: 1, kw: 50 }], EV_DEFAULT_PLUGS), false);
+    assert.equal(featureHasPlugs(parsePlugs(["Type 2", "CCS"]), ["ccs2"]), true);
+  });
+});
+
 describe("overlay tile paths and math", () => {
   it("parses layer tile paths and rejects bad ones", () => {
     assert.deepEqual(parseOverlayTilePath("/api/overlays/ev-chargers/tiles/12/2178/1398"), { layer: "ev-chargers", tile: { z: 12, x: 2178, y: 1398 } });
@@ -110,18 +121,27 @@ describe("Open Charge Map adapter", () => {
     assert.equal(f.country, "ES");
     assert.equal(f.props.kw, 22, "CCS power must not count as Type 2");
     assert.equal(f.props.connectors, 2);
+    assert.deepEqual(f.props.plugs, [
+      { id: "type2-tethered", n: 2, kw: 22 },
+      { id: "ccs2", n: 2, kw: 150 },
+    ]);
     assert.equal(f.updated, "2024-02-01", "falls back to the status update date");
     assert.equal(f.props.verified, null);
     assert.equal(ocmFeature(OCM_RAW[1])!.updated, "2022-09-14");
   });
   it("drops removed and private chargers", () => {
     const ids = ocmFeatures(OCM_RAW).map((f) => f.id);
-    assert.deepEqual(ids, ["ocm:205154", "ocm:213037", "ocm:306204", "ocm:507807"]);
+    assert.deepEqual(ids, ["ocm:205154", "ocm:213037", "ocm:306204", "ocm:507807", "ocm:999003"]);
+    const ccs = ocmFeatures(OCM_RAW).find((f) => f.id === "ocm:999003")!;
+    assert.deepEqual(ccs.props.plugs, [{ id: "ccs2", n: 2, kw: 150 }]);
+    assert.equal(ccs.props.kw, 150);
+    assert.equal(ccs.props.connectors, 0);
   });
   it("asks OCM for Type 2 + public usage and keeps the key off the URL", async () => {
     const p = buildOcmSearchParams({ west: -5.9, south: 37.3, east: -5.8, north: 37.4 });
     assert.equal(p.get("boundingbox"), "(37.4,-5.9),(37.3,-5.8)");
-    assert.equal(p.get("connectiontypeid"), "25,1036");
+    const types = new Set(p.get("connectiontypeid")!.split(","));
+    assert.deepEqual(types, new Set(["2", "16", "17", "25", "33", "1036"]));
     assert.equal(p.get("usagetypeid"), "1,4,5,7");
     await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "secret-key", TILES: officialBucket() } as any);
     const poi = ocmCalls.filter((r) => r.url.includes("/poi/"));

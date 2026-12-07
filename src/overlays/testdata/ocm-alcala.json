@@ -16,5 +16,8 @@
    "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22}]},
   {"ID": 999002, "UsageTypeID": 2,
    "AddressInfo": {"Title": "Private charger", "Latitude": 37.341, "Longitude": -5.851, "CountryID": 210},
-   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22}]}
+   "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22}]},
+  {"ID": 999003, "UsageTypeID": 1, "StatusTypeID": 50, "OperatorID": 23,
+   "AddressInfo": {"Title": "CCS only site", "Latitude": 37.3401, "Longitude": -5.8601, "CountryID": 210},
+   "Connections": [{"ConnectionTypeID": 33, "PowerKW": 150, "Quantity": 2}]}
 ]

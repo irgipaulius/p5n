@@ -16,7 +16,7 @@ import (
 
 // ESOfficialChargers ingests Spain's official public charging point register
 // (MITECO data published by the DGT National Access Point as DATEX II, CC BY).
-// Only sites with a Type 2 connector are kept.
+// Sites with a Type 2, CCS2, CHAdeMO or Schuko connector are kept.
 type ESOfficialChargers struct {
 	// URL overrides the feed address in tests.
 	URL    string
@@ -81,8 +81,9 @@ type dxSite struct {
 		Auth   []string `xml:"authenticationAndIdentificationMethods"`
 		Points []struct {
 			Connectors []struct {
-				Type  string  `xml:"connectorType"`
-				Power float64 `xml:"maxPowerAtSocket"`
+				Type   string  `xml:"connectorType"`
+				Format string  `xml:"connectorFormat"`
+				Power  float64 `xml:"maxPowerAtSocket"`
 			} `xml:"connector"`
 		} `xml:"refillPoint"`
 	} `xml:"energyInfrastructureStation"`
@@ -115,13 +116,44 @@ func ParseESOfficialChargers(r io.Reader) ([]Feature, error) {
 	return out, nil
 }
 
-var plugNames = map[string]string{
-	"iec62196T2":      "Type 2",
-	"iec62196T2COMBO": "CCS",
-	"chademo":         "CHAdeMO",
-	"domesticF":       "Schuko",
-	"iec62196T1":      "Type 1",
-	"iec62196T1COMBO": "CCS1",
+var officialPlugTypes = map[string]string{
+	"iec62196T2":      "type2",
+	"iec62196T2COMBO": "ccs2",
+	"chademo":         "chademo",
+	"domesticF":       "schuko",
+	"domesticE":       "schuko",
+}
+
+// officialPlugID maps DATEX II connectorType + connectorFormat onto the shared plug ids.
+func officialPlugID(typ, format string) (string, bool) {
+	kind, ok := officialPlugTypes[typ]
+	if !ok {
+		return "", false
+	}
+	if kind == "type2" {
+		if format == "cableMode3" {
+			return "type2-tethered", true
+		}
+		return "type2-socket", true
+	}
+	return kind, true
+}
+
+func plugList(n map[string]int, w map[string]float64) []map[string]any {
+	order := []string{"type2-socket", "type2-tethered", "ccs2", "chademo", "schuko"}
+	out := make([]map[string]any, 0, len(n))
+	for _, id := range order {
+		c, ok := n[id]
+		if !ok {
+			continue
+		}
+		item := map[string]any{"id": id, "n": c}
+		if watts := w[id]; watts > 0 {
+			item["kw"] = math.Round(watts/100) / 10
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 var payNames = map[string]string{
@@ -132,8 +164,9 @@ func (s dxSite) feature() (Feature, bool) {
 	if s.ID == "" || (s.Lat == 0 && s.Lng == 0) || math.Abs(s.Lat) > 90 || math.Abs(s.Lng) > 180 {
 		return Feature{}, false
 	}
-	type2, maxW := 0, 0.0
-	plugs := map[string]bool{}
+	type2, type2W, anyW := 0, 0.0, 0.0
+	plugN := map[string]int{}
+	plugW := map[string]float64{}
 	pay := map[string]bool{}
 	for _, st := range s.Stations {
 		for _, a := range st.Auth {
@@ -143,31 +176,42 @@ func (s dxSite) feature() (Feature, bool) {
 		}
 		for _, pt := range st.Points {
 			for _, c := range pt.Connectors {
-				t := strings.TrimSpace(c.Type)
-				if name, ok := plugNames[t]; ok {
-					plugs[name] = true
-				} else if t != "" {
-					plugs["Other"] = true
+				id, ok := officialPlugID(strings.TrimSpace(c.Type), strings.TrimSpace(c.Format))
+				if !ok {
+					continue
 				}
-				if t == "iec62196T2" {
+				plugN[id]++
+				if c.Power > plugW[id] {
+					plugW[id] = c.Power
+				}
+				if c.Power > anyW {
+					anyW = c.Power
+				}
+				if id == "type2-socket" || id == "type2-tethered" {
 					type2++
-					maxW = math.Max(maxW, c.Power)
+					if c.Power > type2W {
+						type2W = c.Power
+					}
 				}
 			}
 		}
 	}
-	if type2 == 0 {
+	if len(plugN) == 0 {
 		return Feature{}, false
 	}
 	operator := cleanOperator(s.Operator.Name.first())
 	address := siteAddress(s.Address)
+	kwW := type2W
+	if kwW == 0 {
+		kwW = anyW
+	}
 	props := map[string]any{
 		"connectors": type2,
 		"access":     "Public",
-		"plugs":      sortedKeys(plugs),
+		"plugs":      plugList(plugN, plugW),
 	}
-	if maxW > 0 {
-		props["kw"] = math.Round(maxW/100) / 10
+	if kwW > 0 {
+		props["kw"] = math.Round(kwW/100) / 10
 	}
 	if operator != "" {
 		props["operator"] = operator

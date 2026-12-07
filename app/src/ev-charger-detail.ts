@@ -1,4 +1,4 @@
-import { EV_FLAG_NOT_IN_REGISTER, EV_SOURCE_ES_OFFICIAL, EV_SOURCE_LABELS, EV_SOURCE_OCM } from "../../shared/ev-chargers";
+import { EV_FLAG_NOT_IN_REGISTER, EV_SOURCE_ES_OFFICIAL, EV_SOURCE_LABELS, EV_SOURCE_OCM, parsePlugs, plugsLabel } from "../../shared/ev-chargers";
 import type { OverlayFeature } from "../../shared/overlays";
 import { shortDate, type OverlayLink, type OverlayNote, type OverlayPresenter } from "./overlay-detail";
 
@@ -45,12 +45,10 @@ export const evChargerPresenter: OverlayPresenter = {
 
   facts(f) {
     const p = f.props;
-    const connectors = typeof p.connectors === "number" ? `${p.connectors} × Type 2` : "";
-    const others = list(p.plugs).filter((x) => x !== "Type 2");
     const lastChecked = f.source === EV_SOURCE_OCM ? shortDate(str(p.verified) || f.updated) : "";
     return [
       ["⚡", "Power", kwText(p.kw)],
-      ["🔌", "Connectors", connectors + (others.length ? ` · also ${others.join(", ")}` : "")],
+      ["🔌", "Connectors", plugsLabel(parsePlugs(p.plugs)) || (typeof p.connectors === "number" ? `${p.connectors} × Type 2` : "")],
       ["🕑", "Hours", str(p.hours)],
       ["💳", "Pay with", list(p.pay).join(", ")],
       ["🔓", "Access", str(p.access)],

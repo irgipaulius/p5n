@@ -51,8 +51,8 @@ func parseSample(t *testing.T) []Feature {
 
 func TestParseKeepsType2SitesInCommonShape(t *testing.T) {
 	feats := parseSample(t)
-	if len(feats) != 2 {
-		t.Fatalf("want 2 Type 2 sites (DC-only dropped), got %d", len(feats))
+	if len(feats) != 3 {
+		t.Fatalf("want 3 sites (Type 2 and CCS-only), got %d", len(feats))
 	}
 	a := feats[0]
 	if a.ID != "es-official-chargers:2024001845" || a.Source != "es-official-chargers" || a.Country != "ES" {
@@ -65,7 +65,9 @@ func TestParseKeepsType2SitesInCommonShape(t *testing.T) {
 		t.Fatalf("code-like name should become operator · street, got %q", a.Title)
 	}
 	want := map[string]any{
-		"connectors": 2, "access": "Public", "plugs": []string{"Type 2"}, "kw": 22.0,
+		"connectors": 2, "access": "Public",
+		"plugs": []map[string]any{{"id": "type2-socket", "n": 2, "kw": 22.0}},
+		"kw": 22.0,
 		"operator": "Iberdrola", "address": "Duquesa De Talavera, 56, Alcalá de Guadaíra",
 		"pay": []string{"App", "RFID card"}, "hours": "Mon–Fri 09:00–21:30 · closed Sat–Sun",
 		"title_generated": true,
@@ -77,8 +79,18 @@ func TestParseKeepsType2SitesInCommonShape(t *testing.T) {
 	if b.Title != "Hiper Norte" || b.Props["operator"] != "Zunder" || b.Props["hours"] != "24/7" || b.Props["kw"] != 43.0 || b.Props["connectors"] != 1 {
 		t.Fatalf("second site: %+v", b)
 	}
-	if !reflect.DeepEqual(b.Props["plugs"], []string{"CCS", "Type 2"}) || !reflect.DeepEqual(b.Props["pay"], []string{"Bank card"}) {
+	if !reflect.DeepEqual(b.Props["plugs"], []map[string]any{
+		{"id": "type2-tethered", "n": 1, "kw": 43.0},
+		{"id": "ccs2", "n": 1, "kw": 150.0},
+	}) || !reflect.DeepEqual(b.Props["pay"], []string{"Bank card"}) {
 		t.Fatalf("plugs/pay: %+v", b.Props)
+	}
+	c := feats[2]
+	if c.ID != "es-official-chargers:2024000001" || c.Props["connectors"] != 0 || c.Props["kw"] != 50.0 {
+		t.Fatalf("CCS-only site: %+v", c)
+	}
+	if !reflect.DeepEqual(c.Props["plugs"], []map[string]any{{"id": "ccs2", "n": 1, "kw": 50.0}}) {
+		t.Fatalf("CCS-only plugs: %+v", c.Props["plugs"])
 	}
 }
 
@@ -132,7 +144,7 @@ func TestPublishWritesChunksManifestAndEmptiesVanishedChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Count != 2 || len(m.Chunks) != 2 || m.BuiltAt != "2026-12-07T10:00:00Z" {
+	if m.Count != 3 || len(m.Chunks) != 3 || m.BuiltAt != "2026-12-07T10:00:00Z" {
 		t.Fatalf("manifest %+v", m)
 	}
 	var chunk []Feature
@@ -184,7 +196,7 @@ func TestRefreshDueSkipsFreshAndKeepsSnapshotOnFailure(t *testing.T) {
 	if err := RefreshDue(ctx, b, []Ingester{in}, clock); err == nil || in.calls != 2 {
 		t.Fatalf("empty fetch must error: %v calls=%d", err, in.calls)
 	}
-	if m, _ := ReadManifest(ctx, b, "fake"); m == nil || m.Count != 2 {
+	if m, _ := ReadManifest(ctx, b, "fake"); m == nil || m.Count != 3 {
 		t.Fatalf("previous snapshot must survive an empty fetch: %+v", m)
 	}
 	b.getErr = errors.New("r2 down")
@@ -198,7 +210,7 @@ func TestFetchStreamsFeed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(body) }))
 	defer srv.Close()
 	feats, err := ESOfficialChargers{URL: srv.URL}.Fetch(context.Background())
-	if err != nil || len(feats) != 2 {
+	if err != nil || len(feats) != 3 {
 		t.Fatalf("fetch: %v %d", err, len(feats))
 	}
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }))

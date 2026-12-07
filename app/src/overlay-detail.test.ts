@@ -13,7 +13,7 @@ const zacatin: OverlayFeature = {
   url: "https://map.openchargemap.io/?id=213037",
   updated: "2022-09-14",
   country: "ES",
-  props: { kw: 22, connectors: 2, operator: null, access: "Public — pay at location", verified: "2022-09-14" },
+  props: { kw: 22, connectors: 2, operator: null, access: "Public — pay at location", verified: "2022-09-14", plugs: [{ id: "type2-socket", n: 2, kw: 22 }] },
   flags: ["not-in-register"],
 };
 
@@ -26,7 +26,7 @@ const mercadona: OverlayFeature = {
   url: null,
   updated: "2025-04-07",
   country: "ES",
-  props: { kw: 22, connectors: 2, operator: "Iberdrola", hours: "Mon–Fri 09:00–21:30 · closed Sat–Sun", pay: ["App", "RFID card"], plugs: ["Type 2", "CCS"], address: "Duquesa De Talavera, 56, Alcalá de Guadaíra" },
+  props: { kw: 22, connectors: 2, operator: "Iberdrola", hours: "Mon–Fri 09:00–21:30 · closed Sat–Sun", pay: ["App", "RFID card"], plugs: [{ id: "type2-socket", n: 2, kw: 22 }, { id: "ccs2", n: 2, kw: 150 }], address: "Duquesa De Talavera, 56, Alcalá de Guadaíra" },
   also: [{ source: "ocm", id: "ocm:205154", url: "https://map.openchargemap.io/?id=205154", title: "Mercadona Alcalá de Guadaíra" }],
 };
 
@@ -52,7 +52,7 @@ describe("EV charger detail card", () => {
     assert.match(html, /overlay-note-ok">In Spain's official charger register · updated 7 Apr 2025/);
     assert.match(html, /Mon–Fri 09:00–21:30 · closed Sat–Sun/);
     assert.match(html, /App, RFID card/);
-    assert.match(html, /2 × Type 2 · also CCS/);
+    assert.match(html, /2 × Type 2 socket 22 kW · 2 × CCS2 150 kW/);
     assert.match(html, /Data: DGT\/MITECO \(CC BY\) · Open Charge Map \(CC BY 4.0\)/);
     assert.deepEqual(hrefs(html).slice(2), ["https://map.openchargemap.io/?id=205154"], "no official record link exists, so only the merged OCM pin");
   });
