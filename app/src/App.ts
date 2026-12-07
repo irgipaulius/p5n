@@ -29,6 +29,7 @@ import maplibregl from "maplibre-gl";
 import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
+import { placeLoadError } from "./place-error";
 import { SCRAPE_POLL_MS, shouldPollScrape } from "./scrape-poll";
 import { canShowInstallButton, promptInstall, watchInstallPrompt } from "./install-app";
 import { evChargerPresenter } from "./ev-charger-detail";
@@ -313,7 +314,8 @@ export function mountApp(root: HTMLElement): void {
       initPlaceDetailPanel(detailEl, data);
       detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
     } catch (err) {
-      detailEl.innerHTML = `<header class="detail-head"><h2>Error</h2><button class="btn-icon" id="btn-close-detail">✕</button></header><p class="muted">${escapeHtml(String(err))}</p>`;
+      const failure = placeLoadError(err);
+      detailEl.innerHTML = `<header class="detail-head"><h2>${escapeHtml(failure.title)}</h2><button class="btn-icon" id="btn-close-detail" aria-label="Close">✕</button></header><p class="muted">${escapeHtml(failure.text)}</p>`;
       detailEl.querySelector("#btn-close-detail")?.addEventListener("click", closeDetail);
     }
   }
