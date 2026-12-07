@@ -30,6 +30,7 @@ import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { placeLoadError } from "./place-error";
+import { SEARCH_PLACEHOLDER } from "./search-hint";
 import { closePlaceEntry, openPlaceEntry } from "./place-history";
 import { emptyState } from "./empty-state";
 import { clearOfCard, offsetFor, type MapView } from "./card-clearance";
@@ -56,7 +57,7 @@ export function mountApp(root: HTMLElement): void {
       <header class="top-bar">
         <label class="search-field glass" for="search">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C8.01 14 6 11.99 6 9.5S8.01 5 10.5 5 15 7.01 15 9.5 12.99 14 10.5 14z"/></svg>
-          <input type="text" inputmode="search" enterkeyhint="search" id="search" placeholder="Search in this area…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <input type="text" inputmode="search" enterkeyhint="search" id="search" placeholder="${SEARCH_PLACEHOLDER}" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </label>
         <button type="button" id="btn-search" class="btn btn-accent desktop-only">Search</button>
         <button type="button" class="float-filters-btn glass" id="btn-filters" aria-expanded="false">
