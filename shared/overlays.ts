@@ -40,6 +40,8 @@ export type OverlayTileResponse = {
   capped: boolean;
   /** Per source: "ok" or "error". */
   sources: Record<string, "ok" | "error">;
+  /** Why a source failed (short, no secrets), so a degraded tile can be diagnosed from its JSON. */
+  errors?: Record<string, string>;
 };
 
 /** Client-visible layer settings. Server-side sources live in src/overlays/layers.ts. */

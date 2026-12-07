@@ -282,6 +282,15 @@ describe("overlay tile route", () => {
     assert.equal(r.status, 502);
   });
 
+  it("says why a source failed on a degraded tile", async () => {
+    ocmStatus = 500;
+    const r = await get(overlayTilePath(EV_LAYER_ID, ALCALA_Z11));
+    const body = (await r.json()) as OverlayTileResponse;
+    assert.equal(body.sources.ocm, "error");
+    assert.equal(body.errors?.ocm, "OCM HTTP 500");
+    assert.ok(!JSON.stringify(body.errors).includes("secret"));
+  });
+
   it("caches a degraded tile only briefly", async () => {
     ocmStatus = 500;
     const r = await get(overlayTilePath(EV_LAYER_ID, ALCALA_Z11));

@@ -153,15 +153,20 @@ export async function buildOverlayTile(layer: OverlayLayer, tile: TileCoord, env
     layer.sources.map(async (source) => {
       try {
         const r = await source.fetch(padded, env);
-        return { source, ok: true, features: r.features, capped: !!r.capped };
-      } catch {
-        return { source, ok: false, features: [] as OverlayFeature[], capped: false };
+        return { source, ok: true, features: r.features, capped: !!r.capped, reason: undefined as string | undefined };
+      } catch (err) {
+        const reason = (err instanceof Error ? err.message : String(err)).slice(0, 120);
+        return { source, ok: false, features: [] as OverlayFeature[], capped: false, reason };
       }
     }),
   );
   const features = mergeSources(layer, settled).filter((f) => inBbox(f.lat, f.lng, bbox));
   const sources: OverlayTileResponse["sources"] = {};
-  for (const s of settled) sources[s.source.id] = s.ok ? "ok" : "error";
+  const errors: Record<string, string> = {};
+  for (const s of settled) {
+    sources[s.source.id] = s.ok ? "ok" : "error";
+    if (!s.ok && s.reason) errors[s.source.id] = s.reason;
+  }
   return {
     layer: layer.id,
     ...tile,
@@ -169,6 +174,7 @@ export async function buildOverlayTile(layer: OverlayLayer, tile: TileCoord, env
     n: features.length,
     capped: settled.some((s) => s.capped),
     sources,
+    ...(Object.keys(errors).length ? { errors } : {}),
   };
 }
 
