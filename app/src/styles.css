@@ -1182,3 +1182,29 @@ html, body, #app {
   margin: 0 0 4px;
   font-size: 11px;
 }
+
+/* Phone on its side: the card is a side panel instead of a sheet over most of the screen. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .float-detail {
+    top: 68px;
+    right: 12px;
+    bottom: 12px;
+    left: auto;
+    width: min(400px, 46vw);
+    max-height: none;
+    border-radius: 16px;
+  }
+
+  .float-detail.open {
+    max-height: none;
+  }
+
+  .float-detail .detail-grab {
+    display: none;
+  }
+
+  .float-detail .photo-carousel {
+    aspect-ratio: auto;
+    height: 36vh;
+  }
+}

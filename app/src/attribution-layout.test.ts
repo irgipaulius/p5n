@@ -14,3 +14,20 @@ describe("map credits on phones", () => {
     assert.ok(Number(rule[1]) >= Number(button[1]) + 44 + 10 + 10, "credits can still reach the button");
   });
 });
+
+describe("spot card on a phone held sideways", () => {
+  const rule = css.match(/@media \(orientation: landscape\) and \(max-height: (\d+)px\)\s*\{([\s\S]*?)\n\}\n/);
+  it("has its own layout for short landscape screens", () => {
+    assert.ok(rule, "no landscape media rule");
+    assert.ok(Number(rule[1]) >= 430, "must cover landscape phones (up to ~430 px tall)");
+  });
+  it("is a side panel, not a full-width sheet", () => {
+    const body = rule![2];
+    assert.match(body, /\.float-detail\s*\{[^}]*top:\s*\d+px/);
+    assert.match(body, /width:\s*min\(\d+px,\s*\d+vw\)/);
+    assert.match(body, /\.float-detail\.open\s*\{[^}]*max-height:\s*none/, "must beat the 72vh cap");
+  });
+  it("shrinks the photo so the title stays on screen", () => {
+    assert.match(rule![2], /\.photo-carousel\s*\{[^}]*height:\s*\d+vh/);
+  });
+});
