@@ -30,6 +30,7 @@ import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
 import { placeLoadError } from "./place-error";
+import { closePlaceEntry, openPlaceEntry } from "./place-history";
 import { emptyState } from "./empty-state";
 import { clearOfCard, offsetFor, type MapView } from "./card-clearance";
 import { SCRAPE_POLL_MS, shouldPollScrape } from "./scrape-poll";
@@ -298,9 +299,7 @@ export function mountApp(root: HTMLElement): void {
     opts: { pin?: { id: string; lat: number; lng: number; t: number }; updateUrl?: boolean; flyTo?: boolean } = {},
   ): Promise<void> {
     const updateUrl = opts.updateUrl !== false;
-    if (updateUrl && parsePlaceIdFromPath() !== placeId) {
-      history.pushState({ placeId }, "", `/${placeId}`);
-    }
+    if (updateUrl) openPlaceEntry(history, parsePlaceIdFromPath(), placeId);
 
     if (opts.pin) p5n.selectPin(opts.pin);
     openOverlay = null;
@@ -483,7 +482,7 @@ export function mountApp(root: HTMLElement): void {
   function openOverlayFeature(f: OverlayFeature): void {
     openOverlay = f;
     p5n.selectPin(null);
-    if (parsePlaceIdFromPath()) history.pushState(null, "", "/");
+    closePlaceEntry(history, parsePlaceIdFromPath());
     detailEl.style.transform = "";
     detailEl.classList.add("open");
     detailEl.innerHTML = renderOverlayDetail(f, evChargerPresenter);
@@ -502,9 +501,7 @@ export function mountApp(root: HTMLElement): void {
     detailEl.style.transform = "";
     p5n.selectPin(null);
     evChargers.select(null);
-    if (parsePlaceIdFromPath()) {
-      history.pushState(null, "", "/");
-    }
+    closePlaceEntry(history, parsePlaceIdFromPath());
   }
 
   installDetailSwipe(detailEl, closeDetail);
