@@ -42,6 +42,7 @@ const cache = new Map<string, string>();
 let ocmCalls: Request[] = [];
 let ocmStatus = 200;
 let ocmFailFirst = 0;
+let ocmRetryAfter = "";
 let refStatus = 200;
 const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Title: "Tesla" }, { ID: 88, Title: "Zunder" }] };
 (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -53,7 +54,7 @@ const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Ti
   }
   if (ocmFailFirst > 0) {
     ocmFailFirst--;
-    return new Response("slow down", { status: 429 });
+    return new Response("slow down", { status: 429, headers: ocmRetryAfter ? { "retry-after": ocmRetryAfter } : {} });
   }
   if (ocmStatus !== 200) return new Response("no", { status: ocmStatus });
   return new Response(JSON.stringify(OCM_RAW), { headers: { "content-type": "application/json" } });
@@ -87,6 +88,7 @@ beforeEach(() => {
   ocmCalls = [];
   ocmStatus = 200;
   ocmFailFirst = 0;
+  ocmRetryAfter = "";
   refStatus = 200;
 });
 
@@ -179,6 +181,14 @@ describe("Open Charge Map adapter", () => {
     const failed = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
     assert.equal(failed.sources.ocm, "error");
     assert.equal(ocmCalls.filter((r) => r.url.includes("/poi/")).length, 2, "one retry, not a loop");
+  });
+  it("waits for Retry-After (capped) and reports it when it still fails", async () => {
+    ocmFailFirst = 5;
+    ocmRetryAfter = "1";
+    const t0 = Date.now();
+    const tile = await buildOverlayTile(LAYERS[EV_LAYER_ID], ALCALA_Z11, { OCM_API_KEY: "k", TILES: officialBucket() } as any);
+    assert.ok(Date.now() - t0 >= 900, "waited about a second before the retry");
+    assert.equal(tile.errors?.ocm, "OCM HTTP 429 (retry-after 1)");
   });
   it("ignores chargers OCM places at 0,0", () => {
     const unlocated = { ...(OCM_RAW[2] as any), ID: 1, AddressInfo: { ...(OCM_RAW[2] as any).AddressInfo, Latitude: 0, Longitude: 0 } };

@@ -19,8 +19,9 @@ const OCM_OPERATORS_CACHE_URL = "https://ocm.internal/operators?v=1";
 const OCM_OPERATORS_TTL_SECONDS = 24 * 60 * 60;
 const OCM_OPERATORS_MEM_MS = 60 * 60 * 1000;
 const OCM_TIMEOUT_MS = 8000;
-/** One quick retry: OCM answers a burst of tile requests with 429 or a 5xx now and then. */
+/** One retry: OCM answers a burst of tile requests with 429 or a 5xx now and then. */
 const OCM_RETRY_DELAY_MS = 350;
+const OCM_RETRY_MAX_MS = 2000;
 export const OCM_MAX_RESULTS = 500;
 
 /** Type 2 socket (25), Type 2 tethered (1036), CCS2 (33), CHAdeMO (2), Schuko F/E (16, 17). */
@@ -263,7 +264,10 @@ async function fetchPois(url: string, key: string): Promise<Response> {
     /* network error or timeout: retry once below */
   }
   if (resp && (resp.ok || (resp.status !== 429 && resp.status < 500))) return resp;
-  await new Promise((resolve) => setTimeout(resolve, OCM_RETRY_DELAY_MS));
+  // Wait as long as OCM asks (Retry-After, in seconds), but never long enough to stall the tile.
+  const asked = Number(resp?.headers.get("retry-after")) * 1000;
+  const wait = Number.isFinite(asked) && asked > 0 ? Math.min(asked, OCM_RETRY_MAX_MS) : OCM_RETRY_DELAY_MS;
+  await new Promise((resolve) => setTimeout(resolve, wait));
   return attempt();
 }
 
@@ -277,7 +281,10 @@ export const ocmChargers: OverlaySource = {
       poiReq,
       loadOcmOperators(env).catch(() => new Map<number, string>()),
     ]);
-    if (!resp.ok) throw new Error(`OCM HTTP ${resp.status}`);
+    if (!resp.ok) {
+      const after = resp.headers.get("retry-after");
+      throw new Error(`OCM HTTP ${resp.status}${after ? ` (retry-after ${after.slice(0, 10)})` : ""}`);
+    }
     const raw = (await resp.json()) as unknown[];
     return { features: ocmFeatures(raw, operators), capped: Array.isArray(raw) && raw.length >= OCM_MAX_RESULTS };
   },
