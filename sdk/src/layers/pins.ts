@@ -1,11 +1,12 @@
 import type maplibregl from "maplibre-gl";
 import { ALL_TYPE_INTS, colorForType } from "../colors";
 import { iconImageExpression } from "../icons/pin-icons";
+import { typeNumExpression } from "../pins/type-expression";
 import { GRID_MAX_ZOOM, PMTILES_HEATMAP_END_ZOOM, PMTILES_PINS_START_ZOOM } from "../pins/zoom-policy";
 
 const GRID_BBOX_MIN_ZOOM = GRID_MAX_ZOOM;
 
-const TYPE_NUM = ["to-number", ["get", "t"]] as maplibregl.ExpressionSpecification;
+const TYPE_NUM = typeNumExpression();
 
 /** Shared GeoJSON cluster source options. */
 export const PIN_CLUSTER_SOURCE_OPTS = {

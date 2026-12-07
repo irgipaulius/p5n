@@ -1,5 +1,6 @@
 import type maplibregl from "maplibre-gl";
 import { ALL_TYPE_INTS, TYPE_ICON_PATHS, colorForType } from "../colors";
+import { typeNumExpression } from "../pins/type-expression";
 
 const STROKE_ICON = 'fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"';
 
@@ -78,7 +79,7 @@ export function iconImageExpression(): maplibregl.ExpressionSpecification {
   return [
     "concat",
     "pin-t",
-    ["to-string", ["coalesce", ["to-number", ["get", "t"]], 3]],
+    ["to-string", typeNumExpression()],
   ];
 }
 
