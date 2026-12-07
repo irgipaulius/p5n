@@ -5,7 +5,7 @@
   {"ID": 213037, "UsageTypeID": 5, "StatusTypeID": 50, "OperatorID": 2246, "DateLastVerified": "2022-09-14T08:00:00Z",
    "AddressInfo": {"Title": "E.S. Zacatín", "Town": "Alcalá de Guadaíra", "Latitude": 37.35225702253645, "Longitude": -5.846770584155763, "CountryID": 210},
    "Connections": [{"ConnectionTypeID": 25, "PowerKW": 22, "Quantity": 2}]},
-  {"ID": 306204, "UsageTypeID": 1, "StatusTypeID": 50, "DateLastStatusUpdate": "2024-02-01T00:00:00Z",
+  {"ID": 306204, "UsageTypeID": 1, "StatusTypeID": 50, "OperatorID": 88, "DateLastStatusUpdate": "2024-02-01T00:00:00Z",
    "AddressInfo": {"Title": "Obramat Alcalá de Guadaíra (Zunder)", "Latitude": 37.35046795868692, "Longitude": -5.859479118692292, "CountryID": 210},
    "Connections": [{"ConnectionTypeID": 1036, "PowerKW": 22, "Quantity": 2}, {"ConnectionTypeID": 33, "PowerKW": 150, "Quantity": 2}]},
   {"ID": 507807, "UsageTypeID": 4, "StatusTypeID": 0,

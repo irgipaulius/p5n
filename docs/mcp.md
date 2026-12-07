@@ -166,7 +166,7 @@ With `ids`, the result is `{ "spots": [...] }`. A spot that failed comes back as
 
 ### `find_ev_chargers`
 
-Public EV chargers with a Type 2 connector (AC, the common European plug). Private chargers and chargers with unknown access are left out.
+Public EV chargers. Private chargers and chargers with unknown access are left out. By default only Type 2 (socket or tethered cable) is included.
 
 In Spain, the official public register (DGT/MITECO, refreshed daily) is the primary source and Open Charge Map fills the gaps. A charger listed in both is returned once, as the register's entry. A charger only on Open Charge Map in Spain comes back with `in_official_register: false`. Outside Spain, Open Charge Map is the only source and `in_official_register` is `null`.
 
@@ -175,8 +175,10 @@ In Spain, the official public register (DGT/MITECO, refreshed daily) is the prim
 | `lat`, `lng` | number | Centre point, for example a spot's coordinates. |
 | `radius_km` | number | Default 5, max 20. |
 | `bbox` | object | Instead of `lat`/`lng`; keep it under about 40 km across. |
-| `min_kw` | number | For example 11 or 22. Street-light sockets are about 4 kW. |
-| `exclude_operators` | string[] | Case-insensitive substring, e.g. `acciona` hides Acciona and ACCIONA Recarga. |
+| `min_kw` | number | For example 11 or 22. Compared to the selected socket types. Street-light sockets are about 4 kW. |
+| `include_operators` | string[] | Only these networks (case-insensitive substring), e.g. `zunder`. |
+| `exclude_operators` | string[] | Skip these networks (case-insensitive substring), e.g. `acciona`. |
+| `connector_types` | string[] | `type2-socket`, `type2-tethered`, `ccs2`, `chademo`, `schuko`. Default is both Type 2 kinds. |
 | `limit` | integer | Default 15, max 50. |
 
 Result: `{ matched, returned, note?, chargers: [...], attribution }`, sorted by distance. Each charger has:
@@ -185,7 +187,8 @@ Result: `{ matched, returned, note?, chargers: [...], attribution }`, sorted by 
 |---|---|
 | `id` | `<source>:<id>`, e.g. `ocm:213037`. |
 | `title`, `operator`, `address` | `operator` when the source names it (Open Charge Map compact replies are filled from its reference data). |
-| `kw`, `connectors` | Highest Type 2 power and number of Type 2 connectors. |
+| `kw` | Highest Type 2 power, or the highest other plug if there is no Type 2. |
+| `connectors` | List of `{ type, label, n, kw? }`, e.g. Type 2 socket and CCS2. |
 | `access`, `hours`, `pay` | `hours` and `pay` when the source has them (the register usually does). |
 | `distance_km`, `lat`, `lng` | |
 | `source` | `Spain's official register (DGT/MITECO)` or `Open Charge Map`. |

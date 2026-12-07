@@ -3,7 +3,19 @@
  * Type 2 EV chargers (the ev-chargers overlay layer and its edge cache), and place-name lookup (Photon).
  * Upstream responses are cached in the Cloudflare Cache API only — MCP writes nothing to D1, R2 or KV.
  */
-import { EV_FLAG_NOT_IN_REGISTER, EV_LAYER_ID, EV_SOURCE_ES_OFFICIAL, EV_SOURCE_LABELS } from "../shared/ev-chargers";
+import {
+  EV_DEFAULT_PLUGS,
+  EV_FLAG_NOT_IN_REGISTER,
+  EV_LAYER_ID,
+  EV_PLUG_IDS,
+  EV_PLUG_LABEL,
+  EV_SOURCE_ES_OFFICIAL,
+  EV_SOURCE_LABELS,
+  featureHasPlugs,
+  isEvPlugId,
+  parsePlugs,
+  type EvPlugId,
+} from "../shared/ev-chargers";
 import { tileToBbox, tilesForBbox, type OverlayFeature, type TileCoord } from "../shared/overlays";
 import {
   AMENITIES,
@@ -488,7 +500,12 @@ export function shapeCharger(f: OverlayFeature, distanceKm: number) {
     title: f.title,
     operator: typeof p.operator === "string" ? p.operator : null,
     kw: num0(p.kw),
-    connectors: num0(p.connectors),
+    connectors: parsePlugs(p.plugs).map((plug) => ({
+      type: plug.id,
+      label: EV_PLUG_LABEL[plug.id],
+      n: plug.n,
+      ...(plug.kw != null ? { kw: plug.kw } : {}),
+    })),
     access: typeof p.access === "string" ? p.access : "Public",
     ...(typeof p.hours === "string" ? { hours: p.hours } : {}),
     ...(Array.isArray(p.pay) ? { pay: p.pay } : {}),
@@ -514,24 +531,53 @@ export function operatorMatchesExclude(operator: unknown, needles: readonly stri
   return needles.some((n) => n && op.includes(n));
 }
 
+
+
+function maxMatchingPlugKw(plugs: unknown, ids: readonly string[]): number | null {
+  const want = new Set(ids);
+  let max: number | null = null;
+  for (const p of parsePlugs(plugs)) {
+    if (!want.has(p.id) || p.kw == null) continue;
+    if (max == null || p.kw > max) max = p.kw;
+  }
+  return max;
+}
+
+function plugTypes(args: Args, key: string): EvPlugId[] {
+  const raw = strList(args, key);
+  if (!raw.length) return [...EV_DEFAULT_PLUGS];
+  const out: EvPlugId[] = [];
+  for (const id of raw) {
+    if (!isEvPlugId(id)) throw new ToolInputError(`${key} values: ${EV_PLUG_IDS.join(", ")}`);
+    out.push(id);
+  }
+  return out;
+}
+
 export const findEvChargers: ToolDef = {
   name: "find_ev_chargers",
-  title: "Find public Type 2 EV chargers",
+  title: "Find public EV chargers",
   description:
-    "Public EV charging points with a Type 2 connector (AC, the common European plug); private and unknown-access chargers are excluded. " +
+    "Public EV charging points; private and unknown-access chargers are excluded. By default only Type 2 (socket or tethered cable) is included; pass connector_types to also or only see CCS2, CHAdeMO or Schuko. " +
     "In Spain the official register (DGT/MITECO, refreshed daily) is primary and Open Charge Map fills gaps; elsewhere Open Charge Map. " +
     `Give lat+lng with radius_km (default ${LIMITS.evRadiusKmDefault}, max ${LIMITS.evRadiusKmMax}) or a small bbox; pass a spot's lat/lng to find chargers near it. ` +
-    "Each result has title, operator (when the source names it), kw (max Type 2 power), connectors, access, hours/pay when known, distance_km, source, " +
+    "Each result has title, operator (when the source names it), kw (max Type 2 power, or the highest other plug if there is no Type 2), connectors (type, count and kW), access, hours/pay when known, distance_km, source, " +
     "in_official_register (true, false = Spain's register does not list it, null = no register for that country), last_verified (YYYY-MM-DD), " +
     "maps_url (Google Maps at the exact point) and source_url (the exact pin at the source, null when the register has no public page). Sorted by distance. " +
-    "Pass exclude_operators (case-insensitive substrings, e.g. acciona) to skip networks that do not work for the user.",
+    "Pass include_operators / exclude_operators (case-insensitive substrings, e.g. zunder or acciona) to keep or skip networks.",
   inputSchema: {
     type: "object",
     properties: {
       ...AREA_PROPS,
       radius_km: { type: "number", minimum: 0.1, maximum: LIMITS.evRadiusKmMax, description: `Default ${LIMITS.evRadiusKmDefault}.` },
       min_kw: { type: "number", minimum: 0, maximum: 400, description: "Only chargers with at least this power, e.g. 11 or 22. Street-light sockets are ~4 kW." },
+      include_operators: { type: "array", items: { type: "string" }, description: "Only chargers whose operator matches any of these (case-insensitive substring), e.g. zunder." },
       exclude_operators: { type: "array", items: { type: "string" }, description: "Hide chargers whose operator matches any of these (case-insensitive substring), e.g. acciona." },
+      connector_types: {
+        type: "array",
+        items: { type: "string", enum: [...EV_PLUG_IDS] },
+        description: "Socket types to include. Default is Type 2 socket and Type 2 cable. Values: type2-socket, type2-tethered, ccs2, chademo, schuko.",
+      },
       limit: { type: "integer", minimum: 1, maximum: LIMITS.evLimitMax, description: `Default ${LIMITS.evLimitDefault}.` },
     },
     additionalProperties: false,
@@ -545,7 +591,9 @@ export const findEvChargers: ToolDef = {
     }
     const minKw = num(args, "min_kw", { min: 0, max: 400, def: 0 })!;
     const limit = num(args, "limit", { min: 1, max: LIMITS.evLimitMax, def: LIMITS.evLimitDefault, int: true })!;
+    const includeOperators = strList(args, "include_operators");
     const excludeOperators = strList(args, "exclude_operators");
+    const connectorTypes = plugTypes(args, "connector_types");
     const { tiles, truncated } = evTilesFor(area.bbox);
     const results = await Promise.all(tiles.map((t) => overlayTile(EV_LAYER, t, tc.env, tc.ctx, tc.origin)));
     if (results.every((r) => Object.values(r.payload.sources).every((s) => s === "error"))) {
@@ -562,9 +610,11 @@ export const findEvChargers: ToolDef = {
         if (seen.has(f.id)) continue;
         seen.add(f.id);
         if (!inBbox(f.lat, f.lng, area.bbox)) continue;
-        const kw = num0(f.props.kw);
+        const kw = maxMatchingPlugKw(f.props.plugs, connectorTypes) ?? num0(f.props.kw);
         if (minKw && (kw == null || kw < minKw)) continue;
+        if (includeOperators.length && !operatorMatchesExclude(f.props.operator, includeOperators)) continue;
         if (operatorMatchesExclude(f.props.operator, excludeOperators)) continue;
+        if (!featureHasPlugs(f.props.plugs, connectorTypes)) continue;
         const distance = haversineKm(area.lat, area.lng, f.lat, f.lng);
         if (area.kind === "circle" && distance > area.radiusKm) continue;
         rows.push({ f, distance });

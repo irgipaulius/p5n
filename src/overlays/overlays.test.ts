@@ -42,7 +42,7 @@ const cache = new Map<string, string>();
 let ocmCalls: Request[] = [];
 let ocmStatus = 200;
 let refStatus = 200;
-const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Title: "Tesla" }] };
+const OCM_OPERATORS = { Operators: [{ ID: 2246, Title: "Acciona" }, { ID: 23, Title: "Tesla" }, { ID: 88, Title: "Zunder" }] };
 (globalThis as any).fetch = async (input: string | URL | Request, init?: RequestInit) => {
   const req = new Request(input, init);
   ocmCalls.push(req);
@@ -312,5 +312,21 @@ describe("find_ev_chargers (MCP)", () => {
     assert.ok(hidden.chargers.every((c: any) => c.id !== "ocm:213037" && !/acciona/i.test(c.operator ?? "")));
     assert.equal(hidden.matched, all.matched - 1);
     assert.ok(hidden.chargers.some((c: any) => c.title === "Mercadona Alcalá de Guadaíra"));
+    assert.ok(all.chargers.every((c: any) => c.id !== "ocm:999003"), "CCS-only is hidden by the default Type 2 filter");
+    const obramat = all.chargers.find((c: any) => c.id === "ocm:306204");
+    assert.equal(obramat.operator, "Zunder");
+    assert.ok(obramat.connectors.some((p: any) => p.type === "type2-tethered"));
+    assert.ok(obramat.connectors.some((p: any) => p.type === "ccs2" && p.kw === 150));
+  });
+  it("include_operators and connector_types narrow the list", async () => {
+    const tc = { env: { OCM_API_KEY: "k", TILES: officialBucket() } as any, ctx, origin: ORIGIN, apiBase: "https://api.test" };
+    const zunder: any = await findEvChargers.run({ lat: ALCALA.lat, lng: ALCALA.lng, radius_km: 3, include_operators: ["zunder"] }, tc);
+    assert.ok(zunder.chargers.length >= 1);
+    assert.ok(zunder.chargers.every((c: any) => /zunder/i.test(c.operator ?? "")));
+    assert.ok(zunder.chargers.some((c: any) => c.id === "ocm:306204"));
+    const ccs: any = await findEvChargers.run({ lat: ALCALA.lat, lng: ALCALA.lng, radius_km: 3, connector_types: ["ccs2"] }, tc);
+    assert.ok(ccs.chargers.some((c: any) => c.id === "ocm:999003"));
+    assert.ok(ccs.chargers.some((c: any) => c.id === "ocm:306204"), "combo sites stay when asking for CCS2");
+    await assert.rejects(findEvChargers.run({ lat: ALCALA.lat, lng: ALCALA.lng, connector_types: ["usb"] }, tc), /connector_types values/);
   });
 });
