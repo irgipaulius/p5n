@@ -70,7 +70,7 @@ export async function registerPinIcons(map: maplibregl.Map): Promise<void> {
       const id = `pin-t${t}`;
       if (map.hasImage(id)) return;
       const img = await svgToImage(svgForType(t), 32);
-      map.addImage(id, img, { pixelRatio: 2 });
+      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
     }),
   );
 }

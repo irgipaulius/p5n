@@ -7,17 +7,23 @@ import {
   EV_PLUGS,
   evChargerStyle,
   featureHasPlugs,
+  chromeFor,
+  defaultTheme,
   installOverlayLayer,
   loadHiddenOperators,
   loadNetworkMode,
+  loadMapTheme,
   loadSelectedPlugs,
   operatorChips,
   operatorIsFiltered,
   operatorIsHidden,
   saveHiddenOperators,
+  saveMapTheme,
   saveNetworkMode,
   saveSelectedPlugs,
+  savedMapTheme,
   type EvPlugId,
+  type MapThemeId,
   type NetworkMode,
   typeIconSvg,
   typeToInt,
@@ -29,6 +35,7 @@ import maplibregl from "maplibre-gl";
 import { installDrawerSwipe } from "./drawer-swipe";
 import { installDetailSwipe } from "./detail-swipe";
 import { installPullRefreshGuard } from "./pull-guard";
+import { ThemeControl } from "./theme-control";
 import { placeLoadError } from "./place-error";
 import { COMPACT_CARD_QUERY } from "./overlay-detail";
 import { SEARCH_PLACEHOLDER } from "./search-hint";
@@ -42,6 +49,13 @@ import { renderOverlayDetail } from "./overlay-detail";
 import { initPlaceDetailPanel, loadPlaceDetail, parsePlaceIdFromPath, renderPlaceDetail, renderPlaceDetailSkeleton, renderPlaceDisabled } from "./place-detail";
 
 const API_BASE = import.meta.env.DEV ? "" : "";
+
+/** Match the page chrome (panels, text, browser bar) to the map underneath. */
+function showChrome(theme: MapThemeId): void {
+  const chrome = chromeFor(theme);
+  document.documentElement.dataset.chrome = chrome;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", chrome === "dark" ? "#0f172a" : "#f1f5f9");
+}
 
 interface AttributeDef {
   bit_index: number;
@@ -204,7 +218,9 @@ export function mountApp(root: HTMLElement): void {
   let viewportSearchTimer: number | undefined;
   let searchGeneration = 0;
 
-  const p5n = new P5nMap(mapEl, { apiBase: API_BASE, dark: true });
+  let mapTheme = loadMapTheme();
+  showChrome(mapTheme);
+  const p5n = new P5nMap(mapEl, { apiBase: API_BASE, theme: mapTheme });
   let hiddenOperators = loadHiddenOperators();
   let networkMode: NetworkMode = loadNetworkMode();
   let selectedPlugs: EvPlugId[] = loadSelectedPlugs();
@@ -235,6 +251,22 @@ export function mountApp(root: HTMLElement): void {
   p5n.map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "bottom-right");
   p5n.map.addControl(new maplibregl.ScaleControl(), "bottom-left");
 
+  const themeControl = new ThemeControl(mapTheme, (theme) => chooseTheme(theme, true));
+  p5n.map.addControl(themeControl, "bottom-right");
+
+  function chooseTheme(theme: MapThemeId, remember: boolean): void {
+    mapTheme = theme;
+    showChrome(theme);
+    themeControl.select(theme);
+    if (remember) saveMapTheme(theme);
+    void p5n.setTheme(theme);
+  }
+
+  // Until the visitor picks a map themselves, follow the device's light/dark setting.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+    if (!savedMapTheme()) chooseTheme(defaultTheme(e.matches), false);
+  });
+
   let baking = false;
   let bakePollTimer: number | undefined;
   let attributes: AttributeDef[] = [];
@@ -246,7 +278,6 @@ export function mountApp(root: HTMLElement): void {
     await p5n.tryOfflineFirst();
     await p5n.initTilesFromManifest();
     await p5n.whenReady();
-    p5n.watchSystemTheme();
 
     let deepCenter: { lat: number; lng: number; zoom: number } | undefined;
     if (deepPlaceId) {

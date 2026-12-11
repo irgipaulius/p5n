@@ -2,6 +2,7 @@ import type maplibregl from "maplibre-gl";
 import { ALL_TYPE_INTS, colorForType } from "../colors";
 import { iconImageExpression } from "../icons/pin-icons";
 import { typeNumExpression } from "../pins/type-expression";
+import { pinFont } from "../theme/basemap";
 import { GRID_MAX_ZOOM, PMTILES_HEATMAP_END_ZOOM, PMTILES_PINS_START_ZOOM } from "../pins/zoom-policy";
 
 const GRID_BBOX_MIN_ZOOM = GRID_MAX_ZOOM;
@@ -156,7 +157,7 @@ export function addGridPinLayers(map: maplibregl.Map, sourceId = "pins-grid"): v
       source: sourceId,
       layout: {
         "text-field": ["to-string", COUNT],
-        "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+        "text-font": pinFont(),
         "text-size": ["step", COUNT, 11, 50, 12, 200, 14],
         "text-allow-overlap": true,
         "text-ignore-placement": true,
@@ -260,7 +261,7 @@ export function addGeoJsonPinLayers(map: maplibregl.Map, sourceId: string, clust
       maxzoom: 12,
       layout: {
         "text-field": ["get", "point_count_abbreviated"],
-        "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+        "text-font": pinFont(),
         "text-size": ["step", ["get", "point_count"], 11, 100, 13, 500, 15],
         "text-allow-overlap": true,
         "text-ignore-placement": true,

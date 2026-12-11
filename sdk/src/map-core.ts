@@ -4,6 +4,8 @@ import { PIN_CLUSTER_SOURCE_OPTS } from "./layers/pins";
 import type { P5nConfig } from "./types";
 import { MaplibrePreload } from "./maplibre-preload.js";
 import { PMTILES_ARCHIVE_MAX_ZOOM } from "./pins/zoom-policy";
+import { applyBasemap } from "./theme/basemap";
+import type { MapThemeId } from "./theme/themes";
 
 let protocolRegistered = false;
 
@@ -15,16 +17,6 @@ export function registerPmtilesProtocol(): Protocol {
     return protocol;
   }
   return new Protocol();
-}
-
-/** Vector basemaps — sharp at every zoom; landcover/roads/water are styled, not flat grey. */
-const BASEMAP_DARK =
-  "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
-const BASEMAP_LIGHT =
-  "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
-
-export function basemapStyle(dark: boolean): string {
-  return dark ? BASEMAP_DARK : BASEMAP_LIGHT;
 }
 
 export function pinsPmtilesUrl(config: P5nConfig): string | null {
@@ -52,11 +44,11 @@ export async function fetchTileManifest(apiBase: string): Promise<{
   return resp.json();
 }
 
+/** Load a basemap into the map. Replaces whatever style it has; p5n's own sources and layers must be added again. */
 export function createMap(container: HTMLElement, config: P5nConfig): maplibregl.Map {
   registerPmtilesProtocol();
   const map = new maplibregl.Map({
     container,
-    style: basemapStyle(config.dark ?? true),
     center: [10, 50],
     zoom: 5,
     maxPitch: 60,
@@ -65,6 +57,7 @@ export function createMap(container: HTMLElement, config: P5nConfig): maplibregl
     maxTileCacheSize: 256,
     maxTileCacheZoomLevels: 8,
   });
+  applyBasemap(map, config.theme ?? "dark");
   (map.getContainer() as HTMLElement & { _p5nMap?: maplibregl.Map })._p5nMap = map;
   (map as maplibregl.Map & { _p5nPreload?: MaplibrePreload })._p5nPreload = installMapPreload(map);
   return map;

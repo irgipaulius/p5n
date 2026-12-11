@@ -1,8 +1,11 @@
+import type { MapThemeId } from "./theme/themes";
+
 export interface P5nConfig {
   apiBase: string;
   tilesUrl?: string | null;
   offlineTilesPath?: string | null;
-  dark?: boolean;
+  /** Basemap look; defaults to dark. */
+  theme?: MapThemeId;
 }
 
 export interface PinFeature {

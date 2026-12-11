@@ -40,7 +40,8 @@ import {
 import { PMTILES_ARCHIVE_MAX_ZOOM, PMTILES_CACHE_MIN_ZOOM, PMTILES_DELTA_MIN_ZOOM } from "./pins/zoom-policy";
 import { downloadPinsPmtiles, getOfflineTilesUrl, hasOfflineTiles, loadOfflineManifest, saveOfflineManifest, clearOfflineTiles } from "./offline/opfs";
 import { streamSearch } from "./search/streaming-search";
-import { setMapTheme, watchTheme } from "./theme/theme";
+import { applyBasemap } from "./theme/basemap";
+import type { MapThemeId } from "./theme/themes";
 
 export class P5nMap {
   readonly map: maplibregl.Map;
@@ -51,14 +52,14 @@ export class P5nMap {
   private deltaFeatures: GeoJSON.Feature[] = [];
   private styleReady = false;
   private layerAttach?: () => void;
-  dark: boolean;
+  theme: MapThemeId;
 
   private layersReady: Promise<void>;
   private resolveLayersReady!: () => void;
 
   constructor(container: HTMLElement, config: P5nConfig) {
     this.config = config;
-    this.dark = config.dark ?? true;
+    this.theme = config.theme ?? "dark";
     this.layersReady = new Promise((resolve) => {
       this.resolveLayersReady = resolve;
     });
@@ -492,16 +493,27 @@ export class P5nMap {
     return true;
   }
 
-  watchSystemTheme(): () => void {
-    return watchTheme(
-      this.map,
-      (d) => {
-        this.dark = d;
-        setMapTheme(this.map, d, () => void this.attachSources());
-      },
-      () => void this.attachSources(),
-      { skipInitial: true },
-    );
+  /**
+   * Switch the basemap. A new style wipes every source, layer and image p5n added, so once it is in they are put
+   * back from state kept here: pins, filters, search results, the selected spot and the scraper cursor.
+   */
+  async setTheme(theme: MapThemeId): Promise<void> {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    if (!this.styleReady) {
+      applyBasemap(this.map, theme); // the first "load" is still to come and attaches everything
+      return;
+    }
+    const loaded = new Promise<void>((resolve) => this.map.once("style.load", () => resolve()));
+    applyBasemap(this.map, theme);
+    await loaded;
+    if (this.theme !== theme) return; // a newer switch replaced this one while it loaded
+    this.deltaFeatureCount = -1;
+    this.deltaClustered = false;
+    await this.attachSources();
+    this.flushDeltaPins();
+    this.flushFilteredPins();
+    if (!this.pmtilesActive() && this.gridAvailable) this.gridLoader.repaint();
   }
 
   addLivePin(pin: { id: string; lat: number; lng: number; t: number; name?: string | null }): void {
@@ -639,6 +651,18 @@ export { OVERLAY_LAYERS, type OverlayFeature } from "../../shared/overlays";
 export { EV_DEFAULT_PLUGS, EV_PLUGS, featureHasPlugs, type EvPlugId } from "../../shared/ev-chargers";
 
 export * from "./colors";
+export {
+  MAP_THEMES,
+  MAP_THEME_KEY,
+  MAP_THEME_LABELS,
+  chromeFor,
+  defaultTheme,
+  isMapTheme,
+  loadMapTheme,
+  saveMapTheme,
+  savedMapTheme,
+  type MapThemeId,
+} from "./theme/themes";
 export { typeIconSvg, attrIcon, ATTR_ICONS } from "./icons/pin-icons";
 export * from "./types";
 export { streamSearch, fetchPlaceDetail, downloadPinsPmtiles, hasOfflineTiles };

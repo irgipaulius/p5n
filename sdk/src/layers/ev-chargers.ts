@@ -2,6 +2,7 @@ import type maplibregl from "maplibre-gl";
 import { EV_FLAG_NOT_IN_REGISTER, EV_LOW_POWER_KW } from "../../../shared/ev-chargers";
 import type { OverlayFeature } from "../../../shared/overlays";
 import { svgToImage, type OverlayStyle } from "../overlays/style";
+import { pinFont } from "../theme/basemap";
 
 const BOLT = "ev-bolt";
 const BOLT_DIM = "ev-bolt-dim";
@@ -22,9 +23,18 @@ export const evChargerStyle: OverlayStyle = {
   },
 
   async add(map, sourceId, attribution) {
-    if (!map.hasImage(BOLT)) map.addImage(BOLT, await svgToImage(boltSvg("#14b8a6", "#0f172a"), 32), { pixelRatio: 2 });
-    if (!map.hasImage(BOLT_DIM)) map.addImage(BOLT_DIM, await svgToImage(boltSvg("#5eead4", "#0f172a"), 32), { pixelRatio: 2 });
-    if (!map.hasImage(BOLT_UNVERIFIED)) map.addImage(BOLT_UNVERIFIED, await svgToImage(boltSvg("#1e293b", "#fbbf24", "#fbbf24"), 32), { pixelRatio: 2 });
+    if (!map.hasImage(BOLT)) {
+      const img = await svgToImage(boltSvg("#14b8a6", "#0f172a"), 32);
+      if (!map.hasImage(BOLT)) map.addImage(BOLT, img, { pixelRatio: 2 });
+    }
+    if (!map.hasImage(BOLT_DIM)) {
+      const img = await svgToImage(boltSvg("#5eead4", "#0f172a"), 32);
+      if (!map.hasImage(BOLT_DIM)) map.addImage(BOLT_DIM, img, { pixelRatio: 2 });
+    }
+    if (!map.hasImage(BOLT_UNVERIFIED)) {
+      const img = await svgToImage(boltSvg("#1e293b", "#fbbf24", "#fbbf24"), 32);
+      if (!map.hasImage(BOLT_UNVERIFIED)) map.addImage(BOLT_UNVERIFIED, img, { pixelRatio: 2 });
+    }
     if (!map.getSource(sourceId)) {
       map.addSource(sourceId, {
         type: "geojson",
@@ -82,7 +92,7 @@ export const evChargerStyle: OverlayStyle = {
         layout: {
           "text-field": ["to-string", ["get", "point_count_abbreviated"]],
           "text-size": 11,
-          "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-font": pinFont(),
           "text-allow-overlap": true,
           "text-ignore-placement": true,
         },
